@@ -462,9 +462,21 @@ def test_reference_abacus_png_and_teacher_reverify(client):
 
 
 def test_13rod_soroban_detection():
-    res3 = reader.read_detailed(synth.soroban_13rod(247), num_rods=3)
-    assert res3["status"] == "OK"
-    assert res3["digits"] == [2, 4, 7]
+    for val, expected_digits in [
+        (0, [0, 0, 0]),
+        (1, [0, 0, 1]),
+        (2, [0, 0, 2]),
+        (3, [0, 0, 3]),
+        (4, [0, 0, 4]),
+        (5, [0, 0, 5]),
+        (6, [0, 0, 6]),
+        (9, [0, 0, 9]),
+        (247, [2, 4, 7]),
+        (736, [7, 3, 6]),
+    ]:
+        res = reader.read_detailed(synth.soroban_13rod(val), num_rods=3)
+        assert res["status"] == "OK", f"Failed on {val}: {res}"
+        assert res["digits"] == expected_digits
 
     res4 = reader.read_detailed(synth.soroban_13rod(1247), num_rods=4)
     assert res4["status"] == "OK"
@@ -532,7 +544,10 @@ def test_real_uploaded_soroban_photograph_and_debug_image(client):
         assert res["beads"][place]["upper_total"] == 1
         assert res["beads"][place]["lower_total"] == 4
     assert res["debug_image"].startswith("data:image/jpeg;base64,")
-    assert set(res["debug_images"].keys()) == {"original", "abacus_region", "upper_deck", "lower_deck", "final_labeled"}
+    assert set(res["debug_images"].keys()) == {
+        "original", "abacus_region", "upper_deck", "lower_deck", "final_labeled",
+        "hsv_mask", "lab_mask", "threshold_mask",
+    }
     assert len(res["rod_details"]) == 3
     for r in res["rod_details"]:
         assert r["upper_total"] == 1 and r["lower_total"] == 4

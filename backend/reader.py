@@ -297,38 +297,35 @@ def read_fixed(img):
     return read_board(img[60:60 + config.HEIGHT, 80:80 + config.WIDTH])
 
 
-def segment_orange_beads_hsv_lab(board, relax_dark=False):
-    """Segment orange/brown Soroban beads using adaptive HSV + LAB color spaces."""
-    hsv = cv2.cvtColor(board, cv2.COLOR_BGR2HSV)
-    lab = cv2.cvtColor(board, cv2.COLOR_BGR2LAB)
+def segment_orange_beads_hsv_lab(board, relax_dark=False, return_parts=False):
+    """Segment orange/brown Soroban beads using Gaussian blur + adaptive HSV + LAB color spaces."""
+    blurred = cv2.GaussianBlur(board, (3, 3), 0)
+    hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
+    lab = cv2.cvtColor(blurred, cv2.COLOR_BGR2LAB)
     h, s, v = cv2.split(hsv)
     l, a, b = cv2.split(lab)
 
-    v_min = 26 if relax_dark else 38
-    l_min = 20 if relax_dark else 30
+    v_min = 24 if relax_dark else 30
+    l_min = 18 if relax_dark else 24
 
-    # Primary strict HSV + LAB mask (separates orange/brown beads from light wooden rods & black frame)
-    mask_hsv = ((h <= 28) | (h >= 165)) & (s >= 100) & (v >= v_min)
-    mask_lab = (a >= 134) & (b >= 145) & (l >= l_min) & (l <= 222)
+    # Primary HSV + LAB mask (tolerant of bar shadows and glossy highlights)
+    mask_hsv = ((h <= 30) | (h >= 163)) & (s >= 88) & (v >= v_min)
+    mask_lab = (a >= 133) & (b >= 143) & (l >= l_min) & (l <= 238)
     mask = (mask_hsv & mask_lab).astype(np.uint8) * 255
 
     # Adaptive fallback if lighting is muted/washed out
     if int((mask > 0).sum()) < int(board.shape[0] * board.shape[1] * 0.035):
-        s_thresh = max(60, int(np.percentile(s, 60)))
-        a_thresh = max(129, int(np.percentile(a, 65)))
-        b_thresh = max(138, int(np.percentile(b, 60)))
-        mask = (
-            ((h <= 32) | (h >= 162))
-            & (s >= s_thresh)
-            & (v >= max(24, v_min - 8))
-            & (a >= a_thresh)
-            & (b >= b_thresh)
-            & (l >= max(18, l_min - 6))
-            & (l <= 232)
-        ).astype(np.uint8) * 255
+        s_thresh = max(55, int(np.percentile(s, 58)))
+        a_thresh = max(129, int(np.percentile(a, 63)))
+        b_thresh = max(136, int(np.percentile(b, 58)))
+        mask_hsv = ((h <= 34) | (h >= 160)) & (s >= s_thresh) & (v >= max(20, v_min - 8))
+        mask_lab = (a >= a_thresh) & (b >= b_thresh) & (l >= max(16, l_min - 6)) & (l <= 242)
+        mask = (mask_hsv & mask_lab).astype(np.uint8) * 255
 
     k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_open)
+    if return_parts:
+        return mask, (mask_hsv.astype(np.uint8) * 255), (mask_lab.astype(np.uint8) * 255)
     return mask
 
 
@@ -554,37 +551,99 @@ def _detect_upper_deck(board, bar, rod_xs, rod_spacing):
     return by_rod, upper_mask
 
 
-def _detect_lower_deck(board, bar, rod_xs, rod_spacing, single_bead_h):
-    """Independently detect lower-deck beads (below reckoning bar), max 4 per rod with NMS."""
-    lower_roi = board[bar[1]:, :]
-    lower_mask = segment_orange_beads_hsv_lab(lower_roi, relax_dark=False)
-    cnts, _ = cv2.findContours(lower_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+def _watershed_split_beads(roi_bgr, mask, bx, by, bw, bh, expected_bead_h):
+    """Separate touching/overlapping beads using distance-transform Watershed + waist profile."""
+    if bh <= expected_bead_h * 1.38:
+        return [(bx, by, bx + bw, by + bh)]
 
-    lower_bead_h = single_bead_h * 0.89
+    sub_mask = mask[by:by + bh, bx:bx + bw]
+    sub_bgr = roi_bgr[by:by + bh, bx:bx + bw]
+    dist = cv2.distanceTransform(sub_mask, cv2.DIST_L2, 5)
+    max_d = float(dist.max()) if dist.size else 0.0
+
+    # Try Watershed when distance transform shows clear bead interior peaks
+    if max_d > 3.0:
+        row_peak = dist.max(axis=1)
+        min_sep = max(10, int(round(expected_bead_h * 0.58)))
+        peaks = []
+        for y in range(2, len(row_peak) - 2):
+            if row_peak[y] >= max_d * 0.42 and row_peak[y] >= row_peak[y - 1] and row_peak[y] >= row_peak[y + 1]:
+                if not peaks or (y - peaks[-1]) >= min_sep:
+                    peaks.append(y)
+                elif row_peak[y] > row_peak[peaks[-1]]:
+                    peaks[-1] = y
+
+        if 2 <= len(peaks) <= 4:
+            markers = np.zeros(sub_mask.shape, dtype=np.int32)
+            markers[sub_mask == 0] = 1  # sure background
+            for idx, py in enumerate(peaks, start=2):
+                px = int(np.argmax(dist[py, :]))
+                cv2.circle(markers, (px, py), max(2, int(min_sep * 0.22)), idx, -1)
+            if sub_bgr.shape[0] >= 3 and sub_bgr.shape[1] >= 3:
+                ws = cv2.watershed(sub_bgr.copy(), markers)
+                boxes = []
+                for idx in range(2, 2 + len(peaks)):
+                    ys, xs = np.where(ws == idx)
+                    if len(ys) >= 40:
+                        x1, x2 = int(xs.min()), int(xs.max()) + 1
+                        y1, y2 = int(ys.min()), int(ys.max()) + 1
+                        if (x2 - x1) >= 16 and (y2 - y1) >= 10:
+                            boxes.append((bx + x1, by + y1, bx + x2, by + y2))
+                if len(boxes) == len(peaks):
+                    boxes.sort(key=lambda b: b[1])
+                    return boxes
+
+    return _split_touching_beads(mask, bx, by, bw, bh, expected_bead_h)
+
+
+def _detect_lower_deck(board, bar, rod_xs, rod_spacing, single_bead_h):
+    """Independently detect lower-deck beads per rod ROI with Watershed + NMS (max 4 per rod)."""
+    lower_roi = board[bar[1]:, :]
+    lower_mask, hsv_m, lab_m = segment_orange_beads_hsv_lab(lower_roi, relax_dark=True, return_parts=True)
+    lh, lw = lower_roi.shape[:2]
+
+    # Measure actual lower single-bead height from isolated lower contours across all rods
+    half_w = max(14, int(round(rod_spacing * 0.46)))
+    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 3))
+
+    rod_masks = {}
+    isolated_heights = []
+    for i, rx in enumerate(rod_xs):
+        rx1 = max(0, int(rx) - half_w)
+        rx2 = min(lw, int(rx) + half_w)
+        rm = cv2.morphologyEx(lower_mask[:, rx1:rx2], cv2.MORPH_CLOSE, k_close)
+        rod_masks[i] = (rx1, rx2, rm)
+        num_cc, _, stats, _ = cv2.connectedComponentsWithStats(rm, connectivity=8)
+        for cc_id in range(1, num_cc):
+            cw = int(stats[cc_id, cv2.CC_STAT_WIDTH])
+            ch = int(stats[cc_id, cv2.CC_STAT_HEIGHT])
+            area = int(stats[cc_id, cv2.CC_STAT_AREA])
+            if area >= 150 and cw >= 18 and 16 <= ch <= 44:
+                isolated_heights.append(ch)
+
+    lower_bead_h = float(np.median(isolated_heights)) if isolated_heights else single_bead_h * 0.85
     by_rod = {i: [] for i in range(len(rod_xs))}
 
-    for c in cnts:
-        if cv2.contourArea(c) < 160:
-            continue
-        x, y, w, h = cv2.boundingRect(c)
-        if w < 18 or h < 10:
-            continue
-        for sx, sy, sw, sh in _split_wide_contour_by_rods(lower_mask, x, y, w, h, rod_xs, rod_spacing):
-            cx = sx + 0.5 * sw
-            nearest = min(range(len(rod_xs)), key=lambda i: abs(rod_xs[i] - cx))
-            if abs(rod_xs[nearest] - cx) > rod_spacing * 0.45:
+    for i, rx in enumerate(rod_xs):
+        rx1, rx2, rm = rod_masks[i]
+        rod_bgr = lower_roi[:, rx1:rx2]
+        cnts, _ = cv2.findContours(rm, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in cnts:
+            if cv2.contourArea(c) < 140:
                 continue
-            for bx1, by1, bx2, by2 in _split_touching_beads(lower_mask, sx, sy, sw, sh, lower_bead_h):
-                by_rod[nearest].append((bx1, by1 + bar[1], bx2, by2 + bar[1]))
+            x, y, w, h = cv2.boundingRect(c)
+            if w < 16 or h < 10:
+                continue
+            for bx1, by1, bx2, by2 in _watershed_split_beads(rod_bgr, rm, x, y, w, h, lower_bead_h):
+                by_rod[i].append((rx1 + bx1, by1 + bar[1], rx1 + bx2, by2 + bar[1]))
 
-    for i in by_rod:
-        by_rod[i] = _nms_boxes(by_rod[i], iou_thresh=0.35, min_dy=lower_bead_h * 0.45)
+        by_rod[i] = _nms_boxes(by_rod[i], iou_thresh=0.45, min_dy=lower_bead_h * 0.42)
         by_rod[i].sort(key=lambda b: b[1])
         if len(by_rod[i]) > 4:
             logger.warning("Rod %d had %d lower bead candidates after NMS; capping at 4.", i + 1, len(by_rod[i]))
             by_rod[i] = by_rod[i][:4]
 
-    return by_rod, lower_mask
+    return by_rod, lower_mask, hsv_m, lab_m
 
 
 def _render_deck_debug(roi_bgr, bar_offset_y, rod_xs, boxes_by_rod, title):
@@ -602,14 +661,19 @@ def _render_deck_debug(roi_bgr, bar_offset_y, rod_xs, boxes_by_rod, title):
 
 
 def render_debug_image(board, bar, rod_xs, rods_info, target_indices=None):
-    """Render annotated debug image with reckoning bar, rod numbers, bead boxes, and labels."""
+    """Render annotated debug image: green=active, grey=inactive, yellow=uncertain, centre bar line."""
     vis = board.copy()
     bh, bw = vis.shape[:2]
     target_set = set(target_indices) if target_indices is not None else set()
+    bar_center = int(round(0.5 * (bar[0] + bar[1])))
 
+    # Complete abacus boundary + reckoning bar & centre line
+    cv2.rectangle(vis, (1, 1), (bw - 2, bh - 2), (255, 180, 0), 2)
     cv2.line(vis, (0, bar[0]), (bw, bar[0]), (255, 220, 0), 2)
     cv2.line(vis, (0, bar[1]), (bw, bar[1]), (255, 220, 0), 2)
-    cv2.putText(vis, "BAR", (6, max(14, bar[0] - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 220, 0), 1, cv2.LINE_AA)
+    cv2.line(vis, (0, bar_center), (bw, bar_center), (0, 255, 255), 1)
+    cv2.putText(vis, f"BAR(c={bar_center})", (6, max(14, bar[0] - 4)),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.40, (0, 255, 255), 1, cv2.LINE_AA)
 
     for idx, x in enumerate(rod_xs):
         is_target = idx in target_set
@@ -617,26 +681,37 @@ def render_debug_image(board, bar, rod_xs, rods_info, target_indices=None):
         cv2.line(vis, (int(x), 0), (int(x), bh), line_color, 1)
 
         info = rods_info.get(idx)
-        label = f"R{idx + 1}"
-        if idx == 6:
-            label = "R7(1s)"
+        label = f"R{idx + 1}" if idx != 6 else "R7(1s)"
         if info is not None:
-            label += f":{info['digit']}"
+            label += f" V:{info['digit']}"
         cv2.putText(
             vis, label, (max(2, int(x) - 24), 14),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.38,
+            cv2.FONT_HERSHEY_SIMPLEX, 0.36,
             (0, 255, 255) if is_target else (220, 220, 220), 1, cv2.LINE_AA,
         )
 
         if info is None:
             continue
+        is_valid = info.get("valid", True)
+        if not is_valid:
+            cv2.putText(vis, f"D:{info.get('upper_total',0)}/{info.get('lower_total',0)}",
+                        (max(2, int(x) - 22), bh - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.34, (0, 220, 255), 1, cv2.LINE_AA)
+
         for b_idx, box in enumerate(info.get("boxes", [])):
-            color = (0, 210, 0) if box["active"] else (0, 140, 255)
+            if not is_valid:
+                color = (0, 220, 255)  # Yellow for uncertain rod
+            elif box["active"]:
+                color = (0, 210, 0)    # Green for active
+            else:
+                color = (150, 150, 150)  # Grey for inactive
             cv2.rectangle(vis, (box["x1"], box["y1"]), (box["x2"], box["y2"]), color, 2)
+            cx = int((box["x1"] + box["x2"]) / 2)
+            cy = int((box["y1"] + box["y2"]) / 2)
+            cv2.circle(vis, (cx, cy), 2, color, -1)
             tag = box.get("label", f"B{b_idx + 1}")
             cv2.putText(
                 vis, tag, (box["x1"] + 2, min(bh - 4, box["y1"] + 12)),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.33, (255, 255, 255), 1, cv2.LINE_AA,
+                cv2.FONT_HERSHEY_SIMPLEX, 0.32, (255, 255, 255), 1, cv2.LINE_AA,
             )
     return vis
 
@@ -651,7 +726,7 @@ def _encode_debug_image_b64(vis_bgr):
 def _read_13rod_board(board, cal, num_rods=3, orig_img=None):
     """Detect beads on a 13-rod physical Soroban with independent upper/lower decks & 5 debug views."""
     bh, bw = board.shape[:2]
-    full_mask = segment_orange_beads_hsv_lab(board, relax_dark=True)
+    full_mask, full_hsv, full_lab = segment_orange_beads_hsv_lab(board, relax_dark=True, return_parts=True)
     bar = _find_bar_13rod(board, full_mask)
     all_rod_x, rod_spacing = _detect_rod_centers_13(board, full_mask, bar)
 
@@ -659,10 +734,11 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None):
     upper_heights = [b[3] - b[1] for boxes in upper_by_rod.values() for b in boxes]
     single_bead_h = float(np.median(upper_heights)) if upper_heights else max(22.0, bh * 0.13)
 
-    lower_by_rod, _ = _detect_lower_deck(board, bar, all_rod_x, rod_spacing, single_bead_h)
+    lower_by_rod, lower_mask, _, _ = _detect_lower_deck(board, bar, all_rod_x, rod_spacing, single_bead_h)
 
-    gap_tol = max(14.0, single_bead_h * 0.45)
-    chain_tol = max(12.0, single_bead_h * 0.42)
+    # Resolution-aware bead-to-bar boundary contact tolerance
+    contact_tol = max(5.0, single_bead_h * 0.25)
+    chain_tol = max(6.0, single_bead_h * 0.28)
     rods_info = {}
 
     for idx in range(13):
@@ -673,7 +749,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None):
         u_box_dicts = []
         u_coords = []
         for bi, (x1, y1, x2, y2) in enumerate(u_boxes_raw):
-            is_act = y2 >= (bar[0] - gap_tol)
+            is_act = (bar[0] - y2) <= contact_tol
             if is_act:
                 u_active += 1
             u_coords.append([int((x1 + x2) / 2), int((y1 + y2) / 2)])
@@ -689,7 +765,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None):
         prev_active_y2 = None
         for bi, (x1, y1, x2, y2) in enumerate(l_boxes_raw):
             if bi == 0:
-                is_act = y1 <= (bar[1] + gap_tol)
+                is_act = (y1 - bar[1]) <= contact_tol
             else:
                 is_act = (prev_active_y2 is not None) and ((y1 - prev_active_y2) <= chain_tol)
             if is_act:
@@ -746,6 +822,9 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None):
         "upper_deck": _encode_debug_image_b64(upper_vis),
         "lower_deck": _encode_debug_image_b64(lower_vis),
         "final_labeled": _encode_debug_image_b64(final_vis),
+        "hsv_mask": _encode_debug_image_b64(cv2.cvtColor(full_hsv, cv2.COLOR_GRAY2BGR)),
+        "lab_mask": _encode_debug_image_b64(cv2.cvtColor(full_lab, cv2.COLOR_GRAY2BGR)),
+        "threshold_mask": _encode_debug_image_b64(cv2.cvtColor(full_mask, cv2.COLOR_GRAY2BGR)),
     }
     debug_b64 = debug_images["final_labeled"]
 
