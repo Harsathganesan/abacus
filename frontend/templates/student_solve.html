@@ -294,7 +294,13 @@ function showResult(data) {
   if (data.status === 'UNCLEAR') {
     banner.className = 'big unclear';
     banner.innerHTML = `<strong>${data.message}</strong>${data.reason ? `<div style="font-size:0.95rem;margin-top:6px;">${data.reason}</div>` : ''}`;
-    details.innerHTML = '';
+    if (Array.isArray(data.rod_details) && data.rod_details.length) {
+      details.innerHTML = `<table><tr><th>Rod</th><th>Place</th><th>Upper</th><th>Lower</th><th>Coordinates</th></tr>` +
+        data.rod_details.map(r => `<tr><td>Rod ${r.rod_number}</td><td>${r.place}</td><td>${r.upper_total}</td><td>${r.lower_total}</td><td><small>U:${JSON.stringify(r.upper_coords)} L:${JSON.stringify(r.lower_coords)}</small></td></tr>`).join('') +
+        `</table>`;
+    } else {
+      details.innerHTML = '';
+    }
     document.getElementById('result-expected-svg').innerHTML = '';
     document.getElementById('result-detected-svg').innerHTML = '';
     return;

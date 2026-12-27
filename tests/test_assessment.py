@@ -532,6 +532,11 @@ def test_real_uploaded_soroban_photograph_and_debug_image(client):
         assert res["beads"][place]["upper_total"] == 1
         assert res["beads"][place]["lower_total"] == 4
     assert res["debug_image"].startswith("data:image/jpeg;base64,")
+    assert set(res["debug_images"].keys()) == {"original", "abacus_region", "upper_deck", "lower_deck", "final_labeled"}
+    assert len(res["rod_details"]) == 3
+    for r in res["rod_details"]:
+        assert r["upper_total"] == 1 and r["lower_total"] == 4
+        assert len(r["upper_coords"]) == 1 and len(r["lower_coords"]) == 4
 
     csrf = teacher_login(client)
     with open(ref_path, "rb") as fh:

@@ -66,6 +66,7 @@
         <img id="t-debug-img" alt="Debug overlay" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
       </div>
     </div>
+    <div id="t-rod-details-wrap" style="margin-top:12px;"></div>
   </div>
 </div>
 
@@ -197,6 +198,15 @@ async function analyzeTeacherPhotoFile(file) {
     dbgImg.style.display = det.debug_image ? 'block' : 'none';
   } else {
     imgWrap.classList.add('hidden');
+  }
+
+  const rodWrap = document.getElementById('t-rod-details-wrap');
+  if (Array.isArray(det.rod_details) && det.rod_details.length) {
+    rodWrap.innerHTML = `<table><tr><th>Rod</th><th>Place</th><th>Upper</th><th>Lower</th><th>Coordinates</th></tr>` +
+      det.rod_details.map(r => `<tr><td>Rod ${r.rod_number}</td><td>${r.place}</td><td>${r.upper_total}</td><td>${r.lower_total}</td><td><small>U:${JSON.stringify(r.upper_coords)} L:${JSON.stringify(r.lower_coords)}</small></td></tr>`).join('') +
+      `</table>`;
+  } else {
+    rodWrap.innerHTML = '';
   }
 
   if (det.status !== 'OK' || !det.verification) {

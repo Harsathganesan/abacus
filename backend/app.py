@@ -716,6 +716,8 @@ def create_app(pin=None):
                 "reason": vision.get("reason", ""),
                 "uploaded_image": uploaded_preview,
                 "debug_image": vision.get("debug_image"),
+                "debug_images": vision.get("debug_images", {}),
+                "rod_details": vision.get("rod_details", []),
             }), 200
 
         detected = {
@@ -746,6 +748,8 @@ def create_app(pin=None):
             "verification": verification,
             "uploaded_image": uploaded_preview,
             "debug_image": vision.get("debug_image"),
+            "debug_images": vision.get("debug_images", {}),
+            "rod_details": vision.get("rod_details", []),
         })
 
     @app.route("/api/reference-abacus/<int:value>.png")

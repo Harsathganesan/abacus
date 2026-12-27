@@ -297,36 +297,194 @@ def read_fixed(img):
     return read_board(img[60:60 + config.HEIGHT, 80:80 + config.WIDTH])
 
 
-def segment_orange_beads_hsv_lab(board):
+def segment_orange_beads_hsv_lab(board, relax_dark=False):
     """Segment orange/brown Soroban beads using adaptive HSV + LAB color spaces."""
     hsv = cv2.cvtColor(board, cv2.COLOR_BGR2HSV)
     lab = cv2.cvtColor(board, cv2.COLOR_BGR2LAB)
     h, s, v = cv2.split(hsv)
     l, a, b = cv2.split(lab)
 
+    v_min = 26 if relax_dark else 38
+    l_min = 20 if relax_dark else 30
+
     # Primary strict HSV + LAB mask (separates orange/brown beads from light wooden rods & black frame)
-    mask_hsv = ((h <= 28) | (h >= 165)) & (s >= 105) & (v >= 40)
-    mask_lab = (a >= 134) & (b >= 145) & (l >= 30) & (l <= 220)
+    mask_hsv = ((h <= 28) | (h >= 165)) & (s >= 100) & (v >= v_min)
+    mask_lab = (a >= 134) & (b >= 145) & (l >= l_min) & (l <= 222)
     mask = (mask_hsv & mask_lab).astype(np.uint8) * 255
 
     # Adaptive fallback if lighting is muted/washed out
-    if int((mask > 0).sum()) < int(board.shape[0] * board.shape[1] * 0.04):
-        s_thresh = max(65, int(np.percentile(s, 60)))
+    if int((mask > 0).sum()) < int(board.shape[0] * board.shape[1] * 0.035):
+        s_thresh = max(60, int(np.percentile(s, 60)))
         a_thresh = max(129, int(np.percentile(a, 65)))
         b_thresh = max(138, int(np.percentile(b, 60)))
         mask = (
             ((h <= 32) | (h >= 162))
             & (s >= s_thresh)
-            & (v >= 35)
+            & (v >= max(24, v_min - 8))
             & (a >= a_thresh)
             & (b >= b_thresh)
-            & (l >= 25)
-            & (l <= 230)
+            & (l >= max(18, l_min - 6))
+            & (l <= 232)
         ).astype(np.uint8) * 255
 
     k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_open)
     return mask
+
+
+def _find_bar_13rod(board, mask):
+    """Locate the horizontal reckoning bar by finding the strongest contiguous dark non-bead band."""
+    bh, bw = board.shape[:2]
+    hsv = cv2.cvtColor(board, cv2.COLOR_BGR2HSV)
+    s = hsv[:, :, 1]
+    v = hsv[:, :, 2]
+
+    top = max(10, int(0.16 * bh))
+    bottom = min(bh - 20, int(0.54 * bh))
+    margin = max(12, int(0.05 * bw))
+
+    v_slice = v[top:bottom, margin:-margin]
+    s_slice = s[top:bottom, margin:-margin]
+    m_slice = mask[top:bottom, margin:-margin]
+
+    # Reckoning bar is dark AND low-saturation AND not orange bead pixels
+    row_score = ((v_slice < 110) & (s_slice < 115) & (m_slice == 0)).mean(axis=1)
+    active = row_score > 0.52
+
+    best_run = None
+    best_weight = -1.0
+    pos = 0
+    for is_bar, grp in groupby(active.tolist()):
+        length = len(list(grp))
+        if is_bar and 5 <= length <= 44:
+            y1 = top + pos
+            y2 = y1 + length
+            above_beads = (mask[max(0, y1 - 45):y1, margin:-margin] > 0).mean() if y1 > 5 else 0.0
+            below_beads = (mask[y2:min(bh, y2 + 60), margin:-margin] > 0).mean() if y2 < bh - 5 else 0.0
+            weight = float(row_score[pos:pos + length].sum()) * (1.0 + (1.0 if above_beads > 0.03 and below_beads > 0.03 else 0.0))
+            if weight > best_weight:
+                best_weight = weight
+                best_run = (y1, y2)
+        pos += length
+
+    if best_run is None:
+        logger.warning("13-rod reckoning bar not found in rows %d..%d.", top, bottom)
+        raise Unreadable("Reckoning bar could not be identified clearly.")
+    return best_run
+
+
+def _nms_boxes(boxes, iou_thresh=0.35, min_dy=None):
+    """Apply Non-Maximum Suppression and vertical duplicate filtering on (x1, y1, x2, y2) boxes."""
+    if len(boxes) <= 1:
+        return list(boxes)
+
+    # Sort by area descending so full bead detections take precedence over fragments
+    ordered = sorted(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]), reverse=True)
+    kept = []
+    for cand in ordered:
+        cx1, cy1, cx2, cy2 = cand
+        c_cy = 0.5 * (cy1 + cy2)
+        c_area = max(1, (cx2 - cx1) * (cy2 - cy1))
+        duplicate = False
+        for k in kept:
+            kx1, ky1, kx2, ky2 = k
+            ix1, iy1 = max(cx1, kx1), max(cy1, ky1)
+            ix2, iy2 = min(cx2, kx2), min(cy2, ky2)
+            inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+            k_area = max(1, (kx2 - kx1) * (ky2 - ky1))
+            iou = inter / float(c_area + k_area - inter)
+            if iou > iou_thresh:
+                duplicate = True
+                break
+            if min_dy is not None:
+                k_cy = 0.5 * (ky1 + ky2)
+                h_overlap = max(0, ix2 - ix1) / float(max(1, min(cx2 - cx1, kx2 - kx1)))
+                if h_overlap > 0.30 and abs(c_cy - k_cy) < min_dy:
+                    duplicate = True
+                    break
+        if not duplicate:
+            kept.append(cand)
+    return kept
+
+
+def _split_wide_contour_by_rods(mask, x, y, w, h, rod_xs, rod_spacing):
+    """Split a horizontal multi-rod merged contour along rod midpoint boundaries."""
+    if w <= rod_spacing * 1.35:
+        return [(x, y, w, h)]
+    out = []
+    for rx in rod_xs:
+        x1 = max(x, int(round(rx - rod_spacing * 0.46)))
+        x2 = min(x + w, int(round(rx + rod_spacing * 0.46)))
+        if x2 - x1 < 18:
+            continue
+        sub = mask[y:y + h, x1:x2]
+        if int((sub > 0).sum()) < 140:
+            continue
+        ys = np.where((sub > 0).any(axis=1))[0]
+        if len(ys) == 0:
+            continue
+        sy1, sy2 = int(ys[0]), int(ys[-1]) + 1
+        out.append((x1, y + sy1, x2 - x1, sy2 - sy1))
+    return out if out else [(x, y, w, h)]
+
+
+def _detect_rod_centers_13(board, mask, bar):
+    """Detect all 13 vertical rod centers accurately from bead contours and rod brightness."""
+    bh, bw = board.shape[:2]
+    approx_spacing = (bw - 28) / 13.0
+
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cxs = []
+    for c in cnts:
+        if cv2.contourArea(c) < 180:
+            continue
+        x, y, w, h = cv2.boundingRect(c)
+        if 20 <= w <= approx_spacing * 1.35 and h >= 12:
+            cxs.append(x + 0.5 * w)
+
+    # Also sample bright vertical wooden rod peaks right above/below the bar
+    hsv = cv2.cvtColor(board, cv2.COLOR_BGR2HSV)
+    gap_rows = []
+    if bar[0] >= 14:
+        gap_rows.append(hsv[max(0, bar[0] - 10):bar[0] - 1, :, 2])
+    if bar[1] + 14 <= bh:
+        gap_rows.append(hsv[bar[1] + 1:min(bh, bar[1] + 10), :, 2])
+    if gap_rows:
+        prof = np.concatenate(gap_rows, axis=0).mean(axis=0)
+        for i in range(13):
+            est_x = int(round(14 + (i + 0.5) * approx_spacing))
+            lo = max(0, est_x - int(approx_spacing * 0.35))
+            hi = min(bw, est_x + int(approx_spacing * 0.35))
+            if lo < hi:
+                peak = lo + int(np.argmax(prof[lo:hi]))
+                if prof[peak] > 110:
+                    cxs.append(float(peak))
+
+    # Cluster x-positions into 13 rod bins using initial uniform grid, then refine spacing
+    if len(cxs) >= 8:
+        # Robustly fit uniform 13-rod lattice: x_i = x0 + i * spacing
+        cxs_arr = np.array(sorted(cxs), dtype=np.float32)
+        best_err = 1e9
+        best_grid = None
+        for spacing in np.linspace(approx_spacing * 0.88, approx_spacing * 1.12, 49):
+            offsets = []
+            for cx in cxs_arr:
+                idx = int(np.clip(round((cx - 14.0) / spacing - 0.5), 0, 12))
+                offsets.append(cx - (idx + 0.5) * spacing)
+            x0 = float(np.median(offsets))
+            grid = [x0 + (i + 0.5) * spacing for i in range(13)]
+            if grid[0] < 10 or grid[-1] > bw - 10:
+                continue
+            errs = [min(abs(cx - gx) for gx in grid) for cx in cxs_arr]
+            err = float(np.median(errs))
+            if err < best_err:
+                best_err = err
+                best_grid = grid
+        if best_grid is not None:
+            return [int(round(gx)) for gx in best_grid], float((best_grid[-1] - best_grid[0]) / 12.0)
+
+    all_rod_x = [int(round(14 + (i + 0.5) * approx_spacing)) for i in range(13)]
+    return all_rod_x, approx_spacing
 
 
 def _split_touching_beads(mask, bx, by, bw, bh, expected_bead_h):
@@ -361,13 +519,94 @@ def _split_touching_beads(mask, bx, by, bw, bh, expected_bead_h):
     return boxes if boxes else [(bx, by, bx + bw, by + bh)]
 
 
+def _detect_upper_deck(board, bar, rod_xs, rod_spacing):
+    """Independently detect upper-deck beads (above reckoning bar), max 1 per rod."""
+    upper_roi = board[:bar[0], :]
+    upper_mask = segment_orange_beads_hsv_lab(upper_roi, relax_dark=True)
+    cnts, _ = cv2.findContours(upper_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    candidates = []
+    for c in cnts:
+        if cv2.contourArea(c) < 160:
+            continue
+        x, y, w, h = cv2.boundingRect(c)
+        if w < 18 or h < 10:
+            continue
+        for sx, sy, sw, sh in _split_wide_contour_by_rods(upper_mask, x, y, w, h, rod_xs, rod_spacing):
+            candidates.append((sx, sy, sx + sw, sy + sh))
+
+    candidates = _nms_boxes(candidates, iou_thresh=0.35)
+    by_rod = {i: [] for i in range(len(rod_xs))}
+    for (x1, y1, x2, y2) in candidates:
+        cx = 0.5 * (x1 + x2)
+        cy = 0.5 * (y1 + y2)
+        if cy >= bar[0]:
+            continue
+        nearest = min(range(len(rod_xs)), key=lambda i: abs(rod_xs[i] - cx))
+        if abs(rod_xs[nearest] - cx) <= rod_spacing * 0.45:
+            by_rod[nearest].append((x1, y1, x2, y2))
+
+    # Each rod has at most 1 upper bead; keep the best-centered one if duplicates remain
+    for i in by_rod:
+        if len(by_rod[i]) > 1:
+            by_rod[i].sort(key=lambda b: abs(0.5 * (b[0] + b[2]) - rod_xs[i]))
+            by_rod[i] = by_rod[i][:1]
+    return by_rod, upper_mask
+
+
+def _detect_lower_deck(board, bar, rod_xs, rod_spacing, single_bead_h):
+    """Independently detect lower-deck beads (below reckoning bar), max 4 per rod with NMS."""
+    lower_roi = board[bar[1]:, :]
+    lower_mask = segment_orange_beads_hsv_lab(lower_roi, relax_dark=False)
+    cnts, _ = cv2.findContours(lower_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    lower_bead_h = single_bead_h * 0.89
+    by_rod = {i: [] for i in range(len(rod_xs))}
+
+    for c in cnts:
+        if cv2.contourArea(c) < 160:
+            continue
+        x, y, w, h = cv2.boundingRect(c)
+        if w < 18 or h < 10:
+            continue
+        for sx, sy, sw, sh in _split_wide_contour_by_rods(lower_mask, x, y, w, h, rod_xs, rod_spacing):
+            cx = sx + 0.5 * sw
+            nearest = min(range(len(rod_xs)), key=lambda i: abs(rod_xs[i] - cx))
+            if abs(rod_xs[nearest] - cx) > rod_spacing * 0.45:
+                continue
+            for bx1, by1, bx2, by2 in _split_touching_beads(lower_mask, sx, sy, sw, sh, lower_bead_h):
+                by_rod[nearest].append((bx1, by1 + bar[1], bx2, by2 + bar[1]))
+
+    for i in by_rod:
+        by_rod[i] = _nms_boxes(by_rod[i], iou_thresh=0.35, min_dy=lower_bead_h * 0.45)
+        by_rod[i].sort(key=lambda b: b[1])
+        if len(by_rod[i]) > 4:
+            logger.warning("Rod %d had %d lower bead candidates after NMS; capping at 4.", i + 1, len(by_rod[i]))
+            by_rod[i] = by_rod[i][:4]
+
+    return by_rod, lower_mask
+
+
+def _render_deck_debug(roi_bgr, bar_offset_y, rod_xs, boxes_by_rod, title):
+    vis = roi_bgr.copy()
+    h, w = vis.shape[:2]
+    for idx, x in enumerate(rod_xs):
+        cv2.line(vis, (int(x), 0), (int(x), h), (180, 180, 180), 1)
+        for bi, (x1, y1, x2, y2) in enumerate(boxes_by_rod.get(idx, [])):
+            ry1, ry2 = max(0, y1 - bar_offset_y), max(0, y2 - bar_offset_y)
+            cv2.rectangle(vis, (x1, ry1), (x2, ry2), (0, 220, 0), 2)
+            cv2.putText(vis, f"R{idx+1}#{bi+1}", (x1 + 2, min(h - 4, ry1 + 12)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.32, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(vis, title, (8, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 255, 255), 1, cv2.LINE_AA)
+    return vis
+
+
 def render_debug_image(board, bar, rod_xs, rods_info, target_indices=None):
     """Render annotated debug image with reckoning bar, rod numbers, bead boxes, and labels."""
     vis = board.copy()
     bh, bw = vis.shape[:2]
     target_set = set(target_indices) if target_indices is not None else set()
 
-    # Draw reckoning bar
     cv2.line(vis, (0, bar[0]), (bw, bar[0]), (255, 220, 0), 2)
     cv2.line(vis, (0, bar[1]), (bw, bar[1]), (255, 220, 0), 2)
     cv2.putText(vis, "BAR", (6, max(14, bar[0] - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 220, 0), 1, cv2.LINE_AA)
@@ -380,7 +619,7 @@ def render_debug_image(board, bar, rod_xs, rods_info, target_indices=None):
         info = rods_info.get(idx)
         label = f"R{idx + 1}"
         if idx == 6:
-            label = f"R7(1s)"
+            label = "R7(1s)"
         if info is not None:
             label += f":{info['digit']}"
         cv2.putText(
@@ -409,94 +648,44 @@ def _encode_debug_image_b64(vis_bgr):
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
 
 
-def _read_13rod_board(board, cal, num_rods=3):
-    """Detect beads on a 13-rod physical Soroban using HSV+LAB segmentation and contour grouping."""
+def _read_13rod_board(board, cal, num_rods=3, orig_img=None):
+    """Detect beads on a 13-rod physical Soroban with independent upper/lower decks & 5 debug views."""
     bh, bw = board.shape[:2]
-    bar = find_bar(board, [55, 135])
-    mask = segment_orange_beads_hsv_lab(board)
+    full_mask = segment_orange_beads_hsv_lab(board, relax_dark=True)
+    bar = _find_bar_13rod(board, full_mask)
+    all_rod_x, rod_spacing = _detect_rod_centers_13(board, full_mask, bar)
 
-    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    raw_rects = []
-    for c in cnts:
-        area = cv2.contourArea(c)
-        if area < 200:
-            continue
-        x, y, w, h = cv2.boundingRect(c)
-        if w < 22 or h < 12:
-            continue
-        raw_rects.append((x, y, w, h))
+    upper_by_rod, _ = _detect_upper_deck(board, bar, all_rod_x, rod_spacing)
+    upper_heights = [b[3] - b[1] for boxes in upper_by_rod.values() for b in boxes]
+    single_bead_h = float(np.median(upper_heights)) if upper_heights else max(22.0, bh * 0.13)
 
-    if not raw_rects:
-        logger.warning("13-rod detection failed: 0 orange/brown bead contours found (bar=%s).", bar)
-        raise Unreadable("No bead contours detected in the abacus region.")
+    lower_by_rod, _ = _detect_lower_deck(board, bar, all_rod_x, rod_spacing, single_bead_h)
 
-    # Estimate 13 rod x-centers from upper single-bead contours if available, else uniform grid
-    upper_single = [r for r in raw_rects if (r[1] + r[3] * 0.5) < bar[0] and r[3] <= 55]
-    if len(upper_single) >= 10:
-        cxs = sorted([r[0] + r[2] * 0.5 for r in upper_single])
-        x_first, x_last = cxs[0], cxs[-1]
-        if len(upper_single) == 13:
-            all_rod_x = [int(round(cx)) for cx in cxs]
-        else:
-            step = (x_last - x_first) / 12.0
-            all_rod_x = [int(round(x_first + i * step)) for i in range(13)]
-        single_bead_h = float(np.median([r[3] for r in upper_single]))
-    else:
-        frame = 14
-        spacing = (bw - 2 * frame) / 13.0
-        all_rod_x = [int(round(frame + (i + 0.5) * spacing)) for i in range(13)]
-        single_bead_h = 35.0
-
-    rod_spacing = max(30.0, (all_rod_x[-1] - all_rod_x[0]) / 12.0)
-
-    # Group contours by nearest vertical rod
-    rod_raw = {i: {"upper": [], "lower": []} for i in range(13)}
-    for (x, y, w, h) in raw_rects:
-        cx = x + w * 0.5
-        cy = y + h * 0.5
-        nearest_idx = min(range(13), key=lambda i: abs(all_rod_x[i] - cx))
-        if abs(all_rod_x[nearest_idx] - cx) > rod_spacing * 0.55:
-            continue
-        if cy < bar[0]:
-            rod_raw[nearest_idx]["upper"].append((x, y, w, h))
-        elif cy > bar[1]:
-            rod_raw[nearest_idx]["lower"].append((x, y, w, h))
-
-    # Build individual bead boxes and active states for all 13 rods
     gap_tol = max(14.0, single_bead_h * 0.45)
     chain_tol = max(12.0, single_bead_h * 0.42)
-    lower_bead_h = single_bead_h * 0.89
     rods_info = {}
 
     for idx in range(13):
-        u_boxes_raw = []
-        for (x, y, w, h) in sorted(rod_raw[idx]["upper"], key=lambda r: r[1]):
-            u_boxes_raw.extend(_split_touching_beads(mask, x, y, w, h, single_bead_h))
+        u_boxes_raw = sorted(upper_by_rod.get(idx, []), key=lambda b: b[1])
+        l_boxes_raw = sorted(lower_by_rod.get(idx, []), key=lambda b: b[1])
 
-        l_boxes_raw = []
-        for (x, y, w, h) in sorted(rod_raw[idx]["lower"], key=lambda r: r[1]):
-            l_boxes_raw.extend(_split_touching_beads(mask, x, y, w, h, lower_bead_h))
-
-        # Sort top-to-bottom
-        u_boxes_raw.sort(key=lambda b: b[1])
-        l_boxes_raw.sort(key=lambda b: b[1])
-
-        # Upper active: bottom of upper bead touches/is near bar[0]
         u_active = 0
         u_box_dicts = []
+        u_coords = []
         for bi, (x1, y1, x2, y2) in enumerate(u_boxes_raw):
             is_act = y2 >= (bar[0] - gap_tol)
             if is_act:
                 u_active += 1
+            u_coords.append([int((x1 + x2) / 2), int((y1 + y2) / 2)])
             u_box_dicts.append({
                 "x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2),
                 "active": bool(is_act),
                 "label": f"U{bi + 1}:{'ON' if is_act else 'OFF'}",
             })
 
-        # Lower active: top bead touches bar[1], and subsequent beads touch previous active bead
         l_active = 0
         l_box_dicts = []
+        l_coords = []
         prev_active_y2 = None
         for bi, (x1, y1, x2, y2) in enumerate(l_boxes_raw):
             if bi == 0:
@@ -506,6 +695,7 @@ def _read_13rod_board(board, cal, num_rods=3):
             if is_act:
                 l_active += 1
                 prev_active_y2 = y2
+            l_coords.append([int((x1 + x2) / 2), int((y1 + y2) / 2)])
             l_box_dicts.append({
                 "x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2),
                 "active": bool(is_act),
@@ -514,20 +704,22 @@ def _read_13rod_board(board, cal, num_rods=3):
 
         u_cnt = len(u_box_dicts)
         l_cnt = len(l_box_dicts)
-        # Confidence based on expected 1 upper + 4 lower structure
-        rod_conf = 1.0 if (u_cnt == 1 and l_cnt == 4) else max(0.3, 1.0 - 0.25 * (abs(u_cnt - 1) + abs(l_cnt - 4)))
+        rod_conf = 1.0 if (u_cnt == 1 and l_cnt == 4) else max(0.25, 1.0 - 0.25 * (abs(u_cnt - 1) + abs(l_cnt - 4)))
         all_boxes = u_box_dicts + l_box_dicts
-        centers = [[int((b["x1"] + b["x2"]) / 2), int((b["y1"] + b["y2"]) / 2)] for b in all_boxes]
 
         rods_info[idx] = {
+            "rod_number": idx + 1,
             "upper_total": u_cnt,
             "lower_total": l_cnt,
+            "upper_coords": u_coords,
+            "lower_coords": l_coords,
             "upper": min(1, u_active),
             "lower": min(4, l_active),
             "digit": 5 * min(1, u_active) + min(4, l_active),
             "confidence": round(rod_conf, 3),
-            "centers": centers,
+            "centers": u_coords + l_coords,
             "boxes": all_boxes,
+            "valid": (u_cnt == 1 and l_cnt == 4),
             "u_region_top": 0,
         }
 
@@ -537,18 +729,38 @@ def _read_13rod_board(board, cal, num_rods=3):
     target_xs = [all_rod_x[i] for i in target_indices]
     places = abacus_engine.place_names_for_digits(num_rods)
 
-    debug_vis = render_debug_image(board, bar, all_rod_x, rods_info, target_indices=target_indices)
-    debug_b64 = _encode_debug_image_b64(debug_vis)
+    # Build all 5 debug visualizations
+    abacus_vis = board.copy()
+    cv2.line(abacus_vis, (0, bar[0]), (bw, bar[0]), (255, 220, 0), 2)
+    cv2.line(abacus_vis, (0, bar[1]), (bw, bar[1]), (255, 220, 0), 2)
+    for rx in all_rod_x:
+        cv2.line(abacus_vis, (int(rx), 0), (int(rx), bh), (0, 200, 255), 1)
+
+    upper_vis = _render_deck_debug(board[:bar[0], :], 0, all_rod_x, upper_by_rod, "Upper Deck")
+    lower_vis = _render_deck_debug(board[bar[1]:, :], bar[1], all_rod_x, lower_by_rod, "Lower Deck")
+    final_vis = render_debug_image(board, bar, all_rod_x, rods_info, target_indices=target_indices)
+
+    debug_images = {
+        "original": _encode_debug_image_b64(orig_img if orig_img is not None else board),
+        "abacus_region": _encode_debug_image_b64(abacus_vis),
+        "upper_deck": _encode_debug_image_b64(upper_vis),
+        "lower_deck": _encode_debug_image_b64(lower_vis),
+        "final_labeled": _encode_debug_image_b64(final_vis),
+    }
+    debug_b64 = debug_images["final_labeled"]
 
     beads = {}
     digits = []
     confs = []
+    rod_details = []
     unclear_rods = []
     for idx, place in zip(target_indices, places):
-        info = rods_info[idx]
-        if info["upper_total"] != 1 or info["lower_total"] != 4:
+        info = dict(rods_info[idx])
+        info["place"] = place
+        rod_details.append(info)
+        if not info["valid"]:
             unclear_rods.append(
-                f"Rod {idx + 1} ({place}): detected {info['upper_total']} upper, {info['lower_total']} lower"
+                f"Rod {idx + 1} ({place}): {info['upper_total']} upper, {info['lower_total']} lower"
             )
         beads[place] = info
         digits.append(info["digit"])
@@ -557,10 +769,13 @@ def _read_13rod_board(board, cal, num_rods=3):
     if unclear_rods:
         detail = "; ".join(unclear_rods)
         logger.warning("13-rod bead count mismatch: %s", detail)
-        raise Unreadable(f"Beads cannot be identified clearly ({detail}).")
+        exc = Unreadable(f"Beads cannot be identified clearly ({detail}).")
+        exc.debug_images = debug_images
+        exc.rod_details = rod_details
+        raise exc
 
     logger.info("13-rod detection OK: digits=%s rod_xs=%s bar=%s", digits, target_xs, bar)
-    return bar, target_xs, places, beads, digits, confs, debug_b64
+    return bar, target_xs, places, beads, digits, confs, debug_b64, debug_images, rod_details
 
 
 def read_detailed(img, calibration=None, num_rods=3):
@@ -628,9 +843,13 @@ def read_detailed(img, calibration=None, num_rods=3):
 
         roi_quality = assess_image_quality(board)
         debug_b64 = None
+        debug_images = {}
+        rod_details = []
 
         if is_13rod:
-            bar, target_xs, _, beads, digits, rod_confs, debug_b64 = _read_13rod_board(board, cal, num_rods=num_rods)
+            bar, target_xs, _, beads, digits, rod_confs, debug_b64, debug_images, rod_details = _read_13rod_board(
+                board, cal, num_rods=num_rods, orig_img=img
+            )
             board_size = [910, 280]
             rod_x_out = target_xs
         else:
@@ -646,11 +865,29 @@ def read_detailed(img, calibration=None, num_rods=3):
                 digits.append(rod_info["digit"])
                 rod_confs.append(rod_info["confidence"])
                 rods_map[idx] = rod_info
+                rod_details.append({
+                    "rod_number": idx + 1,
+                    "place": place,
+                    "upper_total": 1,
+                    "lower_total": 4,
+                    "upper": rod_info["upper"],
+                    "lower": rod_info["lower"],
+                    "digit": rod_info["digit"],
+                    "upper_coords": rod_info["centers"][:1],
+                    "lower_coords": rod_info["centers"][1:],
+                    "boxes": rod_info["boxes"],
+                    "valid": True,
+                })
             board_size = [cal["width"], cal["height"]]
             rod_x_out = list(cal["rod_x"])
             debug_b64 = _encode_debug_image_b64(
                 render_debug_image(board, bar, rod_x_out, rods_map, target_indices=list(range(len(rod_x_out))))
             )
+            debug_images = {
+                "original": _encode_debug_image_b64(img),
+                "abacus_region": _encode_debug_image_b64(board),
+                "final_labeled": debug_b64,
+            }
 
         overall_conf = round(0.3 * roi_quality["quality_score"] + 0.7 * (sum(rod_confs) / len(rod_confs)), 3)
 
@@ -663,6 +900,8 @@ def read_detailed(img, calibration=None, num_rods=3):
                 "roi_quality": roi_quality,
                 "frame_detected": frame_found,
                 "debug_image": debug_b64,
+                "debug_images": debug_images,
+                "rod_details": rod_details,
                 "message": "Beads cannot be identified clearly.",
                 "reason": f"Detection confidence {overall_conf:.2f} below threshold {cal['confidence_threshold']:.2f}.",
             }
@@ -681,16 +920,22 @@ def read_detailed(img, calibration=None, num_rods=3):
             "board_size": board_size,
             "digits": digits,
             "beads": beads,
+            "rod_details": rod_details,
             "debug_image": debug_b64,
+            "debug_images": debug_images,
             "message": "Image quality is good. Processing...",
         }
     except Unreadable as exc:
         logger.warning("Abacus read_detailed failed: %s", exc)
+        dbg_imgs = getattr(exc, "debug_images", {})
         return {
             "status": "UNCLEAR",
             "confidence": 0.0,
             "quality": quality,
             "frame_detected": False,
+            "debug_image": dbg_imgs.get("final_labeled"),
+            "debug_images": dbg_imgs,
+            "rod_details": getattr(exc, "rod_details", []),
             "message": str(exc),
             "reason": str(exc),
         }
