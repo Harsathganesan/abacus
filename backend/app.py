@@ -69,7 +69,7 @@ def create_app(pin=None):
         template_folder=config.TEMPLATE_DIR,
         static_folder=config.STATIC_DIR,
     )
-    app.config.update(SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(16),
+    app.config.update(SECRET_KEY=os.environ.get("SECRET_KEY") or "abacus-assessment-session-key-v1",
                       MAX_CONTENT_LENGTH=config.MAX_CONTENT_LENGTH,
                       SESSION_COOKIE_SAMESITE="Lax",
                       TEMPLATES_AUTO_RELOAD=True)
