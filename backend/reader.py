@@ -559,15 +559,17 @@ def _watershed_split_beads(roi_bgr, mask, bx, by, bw, bh, expected_bead_h):
     sub_mask = mask[by:by + bh, bx:bx + bw]
     sub_bgr = roi_bgr[by:by + bh, bx:bx + bw]
     dist = cv2.distanceTransform(sub_mask, cv2.DIST_L2, 5)
+    if dist.shape[0] >= 3 and dist.shape[1] >= 3:
+        dist = cv2.GaussianBlur(dist, (3, 3), 0)
     max_d = float(dist.max()) if dist.size else 0.0
 
     # Try Watershed when distance transform shows clear bead interior peaks
-    if max_d > 3.0:
+    if max_d > 2.5:
         row_peak = dist.max(axis=1)
-        min_sep = max(10, int(round(expected_bead_h * 0.58)))
+        min_sep = max(9, int(round(expected_bead_h * 0.60)))
         peaks = []
         for y in range(2, len(row_peak) - 2):
-            if row_peak[y] >= max_d * 0.42 and row_peak[y] >= row_peak[y - 1] and row_peak[y] >= row_peak[y + 1]:
+            if row_peak[y] >= max_d * 0.30 and row_peak[y] >= row_peak[y - 1] and row_peak[y] >= row_peak[y + 1]:
                 if not peaks or (y - peaks[-1]) >= min_sep:
                     peaks.append(y)
                 elif row_peak[y] > row_peak[peaks[-1]]:
@@ -584,10 +586,10 @@ def _watershed_split_beads(roi_bgr, mask, bx, by, bw, bh, expected_bead_h):
                 boxes = []
                 for idx in range(2, 2 + len(peaks)):
                     ys, xs = np.where(ws == idx)
-                    if len(ys) >= 40:
+                    if len(ys) >= 35:
                         x1, x2 = int(xs.min()), int(xs.max()) + 1
                         y1, y2 = int(ys.min()), int(ys.max()) + 1
-                        if (x2 - x1) >= 16 and (y2 - y1) >= 10:
+                        if (x2 - x1) >= 14 and (y2 - y1) >= 9:
                             boxes.append((bx + x1, by + y1, bx + x2, by + y2))
                 if len(boxes) == len(peaks):
                     boxes.sort(key=lambda b: b[1])
@@ -602,9 +604,9 @@ def _detect_lower_deck(board, bar, rod_xs, rod_spacing, single_bead_h):
     lower_mask, hsv_m, lab_m = segment_orange_beads_hsv_lab(lower_roi, relax_dark=True, return_parts=True)
     lh, lw = lower_roi.shape[:2]
 
-    # Measure actual lower single-bead height from isolated lower contours across all rods
+    # Horizontal-first close inside each isolated rod strip bridges wooden rod & glare splits
     half_w = max(14, int(round(rod_spacing * 0.46)))
-    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 3))
+    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 3))
 
     rod_masks = {}
     isolated_heights = []
@@ -618,10 +620,13 @@ def _detect_lower_deck(board, bar, rod_xs, rod_spacing, single_bead_h):
             cw = int(stats[cc_id, cv2.CC_STAT_WIDTH])
             ch = int(stats[cc_id, cv2.CC_STAT_HEIGHT])
             area = int(stats[cc_id, cv2.CC_STAT_AREA])
-            if area >= 150 and cw >= 18 and 16 <= ch <= 44:
+            if area >= 100 and cw >= 14 and 12 <= ch <= 42:
                 isolated_heights.append(ch)
 
-    lower_bead_h = float(np.median(isolated_heights)) if isolated_heights else single_bead_h * 0.85
+    if isolated_heights:
+        lower_bead_h = float(np.median(isolated_heights))
+    else:
+        lower_bead_h = min(single_bead_h * 0.80, max(16.0, lh / 6.2))
     by_rod = {i: [] for i in range(len(rod_xs))}
 
     for i, rx in enumerate(rod_xs):
@@ -629,10 +634,10 @@ def _detect_lower_deck(board, bar, rod_xs, rod_spacing, single_bead_h):
         rod_bgr = lower_roi[:, rx1:rx2]
         cnts, _ = cv2.findContours(rm, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for c in cnts:
-            if cv2.contourArea(c) < 140:
+            if cv2.contourArea(c) < 100:
                 continue
             x, y, w, h = cv2.boundingRect(c)
-            if w < 16 or h < 10:
+            if w < 14 or h < 9:
                 continue
             for bx1, by1, bx2, by2 in _watershed_split_beads(rod_bgr, rm, x, y, w, h, lower_bead_h):
                 by_rod[i].append((rx1 + bx1, by1 + bar[1], rx1 + bx2, by2 + bar[1]))
