@@ -39,3 +39,4 @@ def save_abacus_image(img):
     with open(os.path.join(config.CAPTURE_DIR, name), "wb") as f:
         f.write(buf.tobytes())
     return name
+

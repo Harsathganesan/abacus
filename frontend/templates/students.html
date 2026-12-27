@@ -49,7 +49,7 @@
       <td style="color:#1b5e20;font-weight:700;">{{ s.correct_count }}</td>
       <td style="color:#c62828;font-weight:700;">{{ s.wrong_count }}</td>
       <td>{{ acc }}%</td>
-      <td><button type="button" class="danger" onclick="removeStudent({{ s.id }})">Remove</button></td>
+      <td><button type="button" class="danger remove-student-btn" data-student-id="{{ s.id }}">Remove</button></td>
     </tr>
     {% else %}
     <tr><td colspan="8">No students registered yet.</td></tr>
@@ -68,7 +68,7 @@
       </div>
       <div class="m-card-meta" style="justify-content:space-between;margin-top:8px;">
         <span>Correct: <b style="color:#1b5e20;">{{ s.correct_count }}</b> &middot; Wrong: <b style="color:#e61914;">{{ s.wrong_count }}</b></span>
-        <button type="button" class="danger" style="padding:6px 12px;font-size:0.85rem;" onclick="removeStudent({{ s.id }})">Remove</button>
+        <button type="button" class="danger remove-student-btn" style="padding:6px 12px;font-size:0.85rem;" data-student-id="{{ s.id }}">Remove</button>
       </div>
     </div>
     {% else %}
@@ -103,9 +103,11 @@ document.getElementById('add-student-btn').addEventListener('click', async () =>
   }
 });
 
-window.removeStudent = async function(id) {
-  await fetch(`/api/students/${id}`, { method: 'DELETE', headers });
-  location.reload();
-};
+document.querySelectorAll('.remove-student-btn').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    await fetch(`/api/students/${btn.dataset.studentId}`, { method: 'DELETE', headers });
+    location.reload();
+  });
+});
 </script>
 {% endblock %}
