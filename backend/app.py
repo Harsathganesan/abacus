@@ -6,6 +6,7 @@ import random
 import re
 import secrets
 import sys
+import urllib.request
 from functools import wraps
 
 _BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -14,8 +15,9 @@ if _BACKEND_DIR not in sys.path:
 
 import cv2
 import numpy as np
-from flask import (Flask, abort, flash, jsonify, redirect, render_template,
-                   request, send_from_directory, session, url_for)
+from flask import (Flask, Response, abort, flash, jsonify, redirect,
+                   render_template, request, send_from_directory, session,
+                   url_for)
 
 import abacus_engine
 import config
@@ -23,6 +25,7 @@ import database as db
 import exercise
 import reader
 import storage
+import synth
 
 
 def decode(upload):
@@ -293,7 +296,17 @@ def create_app(pin=None):
         sub = db.get_submission(attempt_id)
         if not sub:
             abort(404)
-        return render_template("history_detail.html", mode="submission", sub=sub)
+        expected = json.loads(sub["expected_configuration"])
+        detected = json.loads(sub["detected_configuration"])
+        verification = json.loads(sub["feedback_json"])
+        return render_template(
+            "history_detail.html",
+            mode="submission",
+            sub=sub,
+            expected=expected,
+            detected=detected,
+            verification=verification,
+        )
 
     @app.route("/dashboard")
     @teacher_only
@@ -616,6 +629,7 @@ def create_app(pin=None):
         assignment_id = request.form.get("assignment_id", type=int)
         student_id = request.form.get("student_id", type=int)
         student_name = (request.form.get("student_name") or "").strip()
+        student_answer = (request.form.get("student_answer") or "").strip() or None
 
         if request.is_json:
             body = request.get_json(silent=True) or {}
@@ -623,6 +637,7 @@ def create_app(pin=None):
             assignment_id = assignment_id or body.get("assignment_id")
             student_id = student_id or body.get("student_id")
             student_name = student_name or str(body.get("student_name", "")).strip()
+            student_answer = student_answer or (str(body.get("student_answer", "")).strip() or None)
 
         if not assessment_id:
             return jsonify({"error": "assessment_id is required"}), 400
@@ -673,11 +688,79 @@ def create_app(pin=None):
         attempt_number = db.record_assessment_attempt(
             student["id"], student["name"], assessment_id, assignment_id,
             expected, detected, verification, vision["confidence"], img_ref,
+            student_answer=student_answer,
         )
 
         return jsonify({
             "status": "VERIFIED",
             "attempt_number": attempt_number,
+            "detection_confidence": vision["confidence"],
+            "student_answer": student_answer,
+            "expected": expected,
+            "detected": detected,
+            "verification": verification,
+        })
+
+    @app.route("/api/reference-abacus/<int:value>.png")
+    def api_reference_abacus_png(value):
+        if value <= 999:
+            img = synth.abacus(value, colour=(20, 25, 230))
+        else:
+            img = synth.abacus(value % 1000, colour=(20, 25, 230))
+        ok, buf = cv2.imencode(".png", img)
+        if not ok:
+            abort(500)
+        return Response(buf.tobytes(), mimetype="image/png")
+
+    @app.route("/api/submissions/<int:attempt_id>/verify", methods=["POST"])
+    @teacher_only
+    def api_reverify_submission(attempt_id):
+        sub = db.get_submission(attempt_id)
+        if not sub:
+            return jsonify({"error": "Submission not found"}), 404
+        img_ref = sub.get("image")
+        if not img_ref:
+            return jsonify({"status": "UNCLEAR", "message": "No image stored for this submission."}), 400
+
+        img = None
+        if img_ref.startswith(("http://", "https://")):
+            try:
+                with urllib.request.urlopen(img_ref, timeout=10) as resp:
+                    raw = resp.read()
+                img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+            except Exception:
+                img = None
+        else:
+            path = os.path.join(config.CAPTURE_DIR, img_ref)
+            if os.path.exists(path):
+                img = cv2.imread(path)
+
+        if img is None:
+            return jsonify({"status": "UNCLEAR", "message": "Could not load stored image."}), 400
+
+        cal = db.get_active_calibration()
+        vision = reader.read_detailed(img, cal)
+        if vision["status"] != "OK":
+            return jsonify({
+                "status": "UNCLEAR",
+                "confidence": vision.get("confidence", 0.0),
+                "message": vision.get("message", reader.UNCLEAR_MESSAGE),
+                "reason": vision.get("reason", ""),
+            }), 200
+
+        expected = json.loads(sub["expected_configuration"])
+        detected = {
+            place: {
+                "upper": vision["beads"][place]["upper"],
+                "lower": vision["beads"][place]["lower"],
+                "digit": vision["beads"][place]["digit"],
+            }
+            for place in config.PLACES
+        }
+        verification = abacus_engine.verify_configuration(expected, detected)
+        db.update_submission_verification(attempt_id, detected, verification, vision["confidence"])
+        return jsonify({
+            "status": "VERIFIED",
             "detection_confidence": vision["confidence"],
             "expected": expected,
             "detected": detected,

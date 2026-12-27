@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS assessment_attempts (
   student_name TEXT NOT NULL,
   assessment_id INTEGER NOT NULL REFERENCES abacus_assessments(id) ON DELETE CASCADE,
   assignment_id INTEGER REFERENCES assessment_assignments(id) ON DELETE SET NULL,
+  student_answer TEXT,
   expected_configuration TEXT NOT NULL,
   detected_configuration TEXT NOT NULL,
   hundreds_status TEXT NOT NULL,
@@ -171,6 +172,9 @@ def _migrate_columns(con):
     s_cols = {r[1] for r in con.execute("PRAGMA table_info(students)").fetchall()}
     if "dob" not in s_cols:
         con.execute("ALTER TABLE students ADD COLUMN dob TEXT")
+    a_cols = {r[1] for r in con.execute("PRAGMA table_info(assessment_attempts)").fetchall()}
+    if "student_answer" not in a_cols:
+        con.execute("ALTER TABLE assessment_attempts ADD COLUMN student_answer TEXT")
     tbl = con.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='abacus_assessments'"
     ).fetchone()
@@ -794,7 +798,8 @@ def get_student_solve_context(assessment_id, student_id):
 
 
 def record_assessment_attempt(student_id, student_name, assessment_id, assignment_id,
-                              expected, detected, verification, confidence, image_ref):
+                              expected, detected, verification, confidence, image_ref,
+                              student_answer=None):
     rod_map = {r["place"]: ("Correct" if r["correct"] else "Incorrect") for r in verification["rods"]}
     h_stat = rod_map.get("hundreds", "Correct")
     t_stat = rod_map.get("tens", "Correct")
@@ -813,6 +818,7 @@ def record_assessment_attempt(student_id, student_name, assessment_id, assignmen
             "student_name": student_name,
             "assessment_id": int(assessment_id),
             "assignment_id": int(assignment_id) if assignment_id else None,
+            "student_answer": str(student_answer) if student_answer is not None else None,
             "expected_configuration": json.dumps(expected),
             "detected_configuration": json.dumps(detected),
             "hundreds_status": h_stat,
@@ -840,13 +846,14 @@ def record_assessment_attempt(student_id, student_name, assessment_id, assignmen
     attempt_number = (prev["n"] if prev else 0) + 1
     execute(
         "INSERT INTO assessment_attempts "
-        "(student_id, student_name, assessment_id, assignment_id, expected_configuration, "
+        "(student_id, student_name, assessment_id, assignment_id, student_answer, expected_configuration, "
         "detected_configuration, hundreds_status, tens_status, ones_status, overall_status, "
         "detection_confidence, attempt_number, feedback_json, image) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             int(student_id), student_name, int(assessment_id),
             int(assignment_id) if assignment_id else None,
+            str(student_answer) if student_answer is not None else None,
             json.dumps(expected), json.dumps(detected),
             h_stat, t_stat, o_stat,
             verification["overall_status"], float(confidence),
@@ -856,6 +863,37 @@ def record_assessment_attempt(student_id, student_name, assessment_id, assignmen
     if verification["all_correct"] and assignment_id:
         execute("UPDATE assessment_assignments SET status='completed' WHERE id=?", (int(assignment_id),))
     return attempt_number
+
+
+def update_submission_verification(attempt_id, detected, verification, confidence):
+    rod_map = {r["place"]: ("Correct" if r["correct"] else "Incorrect") for r in verification["rods"]}
+    h_stat = rod_map.get("hundreds", "Correct")
+    t_stat = rod_map.get("tens", "Correct")
+    o_stat = rod_map.get("ones", "Correct")
+    if use_mongo():
+        _mdb().assessment_attempts.update_one(
+            {"id": int(attempt_id)},
+            {"$set": {
+                "detected_configuration": json.dumps(detected),
+                "hundreds_status": h_stat,
+                "tens_status": t_stat,
+                "ones_status": o_stat,
+                "overall_status": verification["overall_status"],
+                "detection_confidence": float(confidence),
+                "feedback_json": json.dumps(verification),
+            }},
+        )
+        return
+    execute(
+        "UPDATE assessment_attempts SET detected_configuration=?, hundreds_status=?, "
+        "tens_status=?, ones_status=?, overall_status=?, detection_confidence=?, "
+        "feedback_json=? WHERE id=?",
+        (
+            json.dumps(detected), h_stat, t_stat, o_stat,
+            verification["overall_status"], float(confidence),
+            json.dumps(verification), int(attempt_id),
+        ),
+    )
 
 
 def list_submissions(limit=100):

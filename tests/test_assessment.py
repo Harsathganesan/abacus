@@ -411,6 +411,49 @@ def test_teacher_register_and_student_dob_login(client):
     assert "/login" in bad_sl.headers["Location"]
 
 
+def test_reference_abacus_png_and_teacher_reverify(client):
+    csrf = teacher_login(client)
+    hdrs = {"X-CSRF-Token": csrf}
+
+    # Reference abacus PNG endpoint
+    ref = client.get("/api/reference-abacus/247.png")
+    assert ref.status_code == 200
+    assert ref.mimetype == "image/png"
+    assert ref.data[:4] == b"\x89PNG"
+
+    # Create assessment & submit with student_answer
+    r = client.post("/api/assessments", headers=hdrs, json={
+        "answer": 247, "question_text": "125 + 122", "difficulty": "medium", "student_id": 1,
+    })
+    aid = r.get_json()["id"]
+    ver = client.post(
+        "/api/verify",
+        headers=hdrs,
+        content_type="multipart/form-data",
+        data={
+            "assessment_id": aid,
+            "student_id": 1,
+            "student_answer": "247",
+            "photo": (io.BytesIO(png_bytes(247, condition="tilted")), "tilted.png"),
+        },
+    ).get_json()
+    assert ver["status"] == "VERIFIED"
+    assert ver["student_answer"] == "247"
+    assert ver["verification"]["overall_status"] == "CORRECT"
+
+    sub_id = db.query_one("SELECT MAX(id) AS n FROM assessment_attempts")["n"]
+    detail_page = client.get(f"/history/submission/{sub_id}")
+    assert detail_page.status_code == 200
+    html = detail_page.get_data(as_text=True)
+    assert "Reference Abacus" in html
+    assert "Rod-by-Rod Bead Comparison" in html
+
+    # Teacher re-verifies stored image
+    reverify = client.post(f"/api/submissions/{sub_id}/verify", headers=hdrs)
+    assert reverify.status_code == 200
+    assert reverify.get_json()["verification"]["overall_status"] == "CORRECT"
+
+
 def test_infinite_digit_sums_supported(client):
     csrf = teacher_login(client)
     hdrs = {"X-CSRF-Token": csrf}

@@ -3,9 +3,14 @@
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
     <h1 style="margin:0;color:#e61914;">
-      {{ 'Sum Details' if mode == 'sum' else 'Submission Details' }}
+      {{ 'Sum Details' if mode == 'sum' else 'Submission Verification Details' }}
     </h1>
-    <a href="{{ url_for('history_page') }}"><button type="button" class="plain">Back to History</button></a>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      {% if mode == 'submission' and sub.image %}
+      <button type="button" id="reverify-btn" class="primary" data-attempt-id="{{ sub.id }}">Re-Verify Image</button>
+      {% endif %}
+      <a href="{{ url_for('history_page') }}"><button type="button" class="plain">Back to History</button></a>
+    </div>
   </div>
 </div>
 
@@ -40,24 +45,106 @@ const box = document.getElementById('detail-abacus-svg');
 if (box) renderAbacusSVG(box, JSON.parse(box.dataset.expected));
 </script>
 {% else %}
+{% set wrong_rods = verification.total_rods - verification.correct_rods %}
 <div class="card">
-  <div style="line-height:1.8;word-break:break-word;overflow-wrap:anywhere;">
-    <div><b>Date:</b> {{ sub.created_at.split(' ')[0] if sub.created_at else '-' }}</div>
-    <div><b>Student:</b> {{ sub.student_name }}</div>
-    <div><b>Question:</b> {{ sub.question_text }} (Answer: <b>{{ sub.answer }}</b>)</div>
-    <div><b>Attempt:</b> #{{ sub.attempt_number }}</div>
-    <div><b>Result:</b> <span class="badge badge-{{ 'ok' if sub.overall_status == 'CORRECT' else 'wrong' }}">{{ sub.overall_status }}</span></div>
-    <div><b>H / T / O:</b> {{ sub.hundreds_status }} / {{ sub.tens_status }} / {{ sub.ones_status }}</div>
-    <div><b>Confidence:</b> {{ (sub.detection_confidence * 100) | round(0) | int }}%</div>
+  <div id="verify-banner" class="big {{ 'good' if verification.all_correct else 'bad' }}">
+    <strong>{{ sub.overall_status }}!</strong>
+    Score: <b>{{ verification.score }}%</b> &middot;
+    Correct Rods: <b>{{ verification.correct_rods }}</b> &middot;
+    Incorrect Rods: <b>{{ wrong_rods }}</b>
+    <div style="font-size:0.95rem;margin-top:4px;">{{ verification.summary }}</div>
   </div>
-  {% if sub.image %}
-  {% set img_src = sub.image if sub.image.startswith('http') else url_for('uploaded_file', filename=sub.image) %}
-  <div style="margin-top:16px;">
-    <h3>Uploaded Abacus Photo</h3>
-    <img src="{{ img_src }}" alt="Uploaded abacus" style="max-width:100%;border-radius:10px;border:1px solid #ddd;">
+
+  <div style="margin-top:16px;line-height:1.8;word-break:break-word;overflow-wrap:anywhere;">
+    <div><b>Student:</b> {{ sub.student_name }} &middot; <b>Date:</b> {{ sub.created_at.split(' ')[0] if sub.created_at else '-' }} &middot; <b>Attempt:</b> #{{ sub.attempt_number }}</div>
+    <div><b>Question:</b> {{ sub.question_text }}</div>
+    <div>
+      <b>Expected Answer:</b> <b style="color:#1b5e20;">{{ sub.answer }}</b> &middot;
+      <b>Student's Typed Answer:</b> <b>{{ sub.student_answer or 'Not entered' }}</b> &middot;
+      <b>CV Confidence:</b> <span id="verify-conf">{{ (sub.detection_confidence * 100) | round(0) | int }}%</span>
+    </div>
   </div>
-  {% endif %}
 </div>
+
+<div class="card">
+  <h2 style="margin-top:0;">Uploaded Image vs. Reference Abacus</h2>
+  <div class="grid-2" style="align-items:start;">
+    <div>
+      <h3>Student's Uploaded Image</h3>
+      {% if sub.image %}
+      {% set img_src = sub.image if sub.image.startswith('http') else url_for('uploaded_file', filename=sub.image) %}
+      <img src="{{ img_src }}" alt="Student abacus" style="max-width:100%;border-radius:10px;border:2px solid #e2e8f0;">
+      {% else %}
+      <p>No image uploaded.</p>
+      {% endif %}
+    </div>
+    <div>
+      <h3>Reference Abacus (Expected: {{ sub.answer }})</h3>
+      <img src="{{ url_for('api_reference_abacus_png', value=sub.answer) }}" alt="Reference abacus" style="max-width:100%;border-radius:10px;border:2px solid #e2e8f0;">
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;">Rod-by-Rod Bead Comparison</h2>
+  <div id="rod-comparison-columns" class="columns">
+    {% for r in verification.rods %}
+    <div class="column {{ 'good' if r.correct else 'bad' }}">
+      <strong>{{ r.place.replace('_', ' ').upper() }}: {{ 'CORRECT' if r.correct else 'WRONG' }}</strong>
+      <div class="digit">{{ r.detected.digit }}</div>
+      <div>Expected: U{{ r.expected.upper }} L{{ r.expected.lower }}</div>
+      <div>Detected: U{{ r.detected.upper }} L{{ r.detected.lower }}</div>
+      {% if not r.correct %}<div style="margin-top:6px;font-size:0.85rem;font-weight:600;">{{ r.message }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="grid-2" style="margin-top:16px;">
+    <div>
+      <h4>Expected Beads</h4>
+      <div id="sub-expected-svg" data-expected='{{ expected | tojson }}' data-ok="{{ '1' if verification.all_correct else '0' }}"></div>
+    </div>
+    <div>
+      <h4>Detected Beads</h4>
+      <div id="sub-detected-svg" data-detected='{{ detected | tojson }}' data-errors='{{ verification.rods | selectattr("correct", "equalto", false) | map(attribute="place") | list | tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='abacus_svg.js') }}"></script>
+<script>
+const expBox = document.getElementById('sub-expected-svg');
+const detBox = document.getElementById('sub-detected-svg');
+if (expBox && detBox) {
+  const allOk = expBox.dataset.ok === '1';
+  const errRods = JSON.parse(detBox.dataset.errors || '[]');
+  renderAbacusSVG(expBox, JSON.parse(expBox.dataset.expected), { allCorrect: allOk });
+  renderAbacusSVG(detBox, JSON.parse(detBox.dataset.detected), { errorRods, allCorrect: allOk });
+}
+
+const reverifyBtn = document.getElementById('reverify-btn');
+if (reverifyBtn) {
+  const csrf = document.querySelector('meta[name="csrf-token"]').content;
+  reverifyBtn.addEventListener('click', async () => {
+    reverifyBtn.disabled = true;
+    reverifyBtn.textContent = 'Analyzing...';
+    try {
+      const res = await fetch(`/api/submissions/${reverifyBtn.dataset.attemptId}/verify`, {
+        method: 'POST', headers: { 'X-CSRF-Token': csrf }
+      });
+      const data = await res.json();
+      if (data.status === 'VERIFIED') {
+        location.reload();
+      } else {
+        const banner = document.getElementById('verify-banner');
+        banner.className = 'big unclear';
+        banner.innerHTML = `<strong>${data.message || 'Unable to detect clearly'}</strong>`;
+      }
+    } finally {
+      reverifyBtn.disabled = false;
+      reverifyBtn.textContent = 'Re-Verify Image';
+    }
+  });
+}
+</script>
 {% endif %}
 {% endblock %}
-

@@ -28,7 +28,7 @@
     </div>
 
     <div>
-      <button type="button" id="submit-solve-btn" class="success large">Upload &amp; Verify</button>
+      <button type="button" id="submit-solve-btn" class="success large">Verify &amp; Submit</button>
     </div>
   </div>
 
@@ -181,6 +181,8 @@ async function submitBlob(blob) {
   fd.append('assessment_id', assessmentId);
   if (assignmentId) fd.append('assignment_id', assignmentId);
   fd.append('student_id', studentId);
+  const typedAns = document.getElementById('student-answer').value.trim();
+  if (typedAns) fd.append('student_answer', typedAns);
   fd.append('photo', blob, 'abacus.jpg');
 
   const res = await fetch('/api/verify', {
