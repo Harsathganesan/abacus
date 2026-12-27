@@ -17,7 +17,11 @@ if _BACKEND_DIR not in sys.path:
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+try:
+    from PIL import Image, ImageOps
+except ImportError:
+    Image = None
+    ImageOps = None
 from flask import (Flask, Response, abort, flash, jsonify, redirect,
                    render_template, request, send_from_directory, session,
                    url_for)

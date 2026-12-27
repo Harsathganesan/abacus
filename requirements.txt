@@ -1,6 +1,7 @@
 flask
 werkzeug
 numpy
+pillow
 opencv-python; sys_platform != 'linux'
 opencv-python-headless; sys_platform == 'linux'
 pymongo
