@@ -1,4 +1,6 @@
 flask
-opencv-python
+werkzeug
 numpy
+opencv-python; sys_platform != 'linux'
+opencv-python-headless; sys_platform == 'linux'
 pytest
