@@ -118,7 +118,7 @@ def test_cv_unclear_blurred_and_hidden_not_marked_wrong():
     blurred = cv2.GaussianBlur(synth.photograph(375, seed=3), (0, 0), 6)
     res_blur = reader.read_detailed(blurred)
     assert res_blur["status"] == "UNCLEAR"
-    assert "Unable to detect clearly" in res_blur["message"]
+    assert "Image is blurry" in res_blur["message"]
 
     # Partially hidden beads (cropped)
     cropped = synth.photograph(375, seed=3)[:220, :]
@@ -468,6 +468,33 @@ def test_13rod_soroban_detection():
     res4 = reader.read_detailed(synth.soroban_13rod(1247), num_rods=4)
     assert res4["status"] == "OK"
     assert res4["digits"] == [1, 2, 4, 7]
+
+
+def test_quality_enhancement_slight_blur_low_light_and_resolutions():
+    # Slightly blurred image is enhanced & detected
+    slight_blur = cv2.GaussianBlur(synth.photograph(247, seed=7), (0, 0), 1.5)
+    res_slight = reader.read_detailed(slight_blur)
+    assert res_slight["status"] == "OK"
+    assert res_slight["digits"] == [2, 4, 7]
+    assert "quality" in res_slight and "tenengrad" in res_slight["quality"]
+
+    # Very dark image returns specific lighting message
+    dark = np.full((480, 640, 3), 10, np.uint8)
+    res_dark = reader.read_detailed(dark)
+    assert res_dark["status"] == "UNCLEAR"
+    assert "Insufficient lighting" in res_dark["message"]
+
+    # Too small resolution returns move closer message
+    tiny = np.full((100, 120, 3), 180, np.uint8)
+    res_tiny = reader.read_detailed(tiny)
+    assert res_tiny["status"] == "UNCLEAR"
+    assert "move the camera closer" in res_tiny["message"]
+
+    # Different higher camera resolution works
+    hi_res = cv2.resize(synth.photograph(375, seed=8), (1280, 1040))
+    res_hi = reader.read_detailed(hi_res)
+    assert res_hi["status"] == "OK"
+    assert res_hi["digits"] == [3, 7, 5]
 
 
 def test_infinite_digit_sums_supported(client):

@@ -13,7 +13,8 @@ def save_abacus_image(img):
     if not ok:
         return None
 
-    if config.CLOUDINARY_CLOUD_NAME and config.CLOUDINARY_API_KEY and config.CLOUDINARY_API_SECRET:
+    if (not os.environ.get("PYTEST_CURRENT_TEST")
+            and config.CLOUDINARY_CLOUD_NAME and config.CLOUDINARY_API_KEY and config.CLOUDINARY_API_SECRET):
         try:
             import cloudinary
             import cloudinary.uploader

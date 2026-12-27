@@ -150,6 +150,15 @@ button.success:hover:not(:disabled) { background: #1b5e20; }
 button.danger { background: #d63031; }
 button.large { padding: 13px 22px; font-size: 1.08rem; }
 video { display: block; width: 100%; max-width: 520px; background: #111; margin-top: 10px; border-radius: 10px; border: 3px solid #ffd5d1; }
+.cam-wrap { position: relative; max-width: 520px; width: 100%; }
+.abacus-guide-box {
+  position: absolute; inset: 14% 8%; border: 2px dashed rgba(255,255,255,0.85);
+  border-radius: 10px; pointer-events: none; display: flex; align-items: flex-end; justify-content: center;
+  padding-bottom: 6px;
+}
+.abacus-guide-box span {
+  background: rgba(0,0,0,0.55); color: #fff; font-size: 0.78rem; padding: 2px 8px; border-radius: 999px;
+}
 video.cam-correct { border-color: #2e7d32; box-shadow: 0 0 0 4px rgba(46,125,50,0.25); }
 video.cam-wrong { border-color: #ff4757; box-shadow: 0 0 0 4px rgba(255,71,87,0.25); }
 table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.94rem; }

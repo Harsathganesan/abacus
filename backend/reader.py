@@ -1,4 +1,4 @@
-"""Read the number and individual bead positions shown on a three-rod abacus."""
+"""Read the number and individual bead positions shown on a 3-rod or 13-rod Soroban."""
 from itertools import groupby
 
 import cv2
@@ -7,7 +7,7 @@ import numpy as np
 import abacus_engine
 import config
 
-UNCLEAR_MESSAGE = "Unable to detect clearly \u2013 Please adjust the abacus and try again"
+UNCLEAR_MESSAGE = "Beads cannot be identified clearly."
 
 
 class Unreadable(Exception):
@@ -20,18 +20,92 @@ def order_corners(pts):
     return np.float32([pts[s.argmin()], pts[d.argmin()], pts[s.argmax()], pts[d.argmax()]])
 
 
+def assess_image_quality(img):
+    """Evaluate sharpness (Laplacian + Tenengrad), brightness, contrast, motion blur, and size."""
+    h, w = img.shape[:2]
+    grey = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+
+    # 1. Laplacian variance (without destructive medianBlur)
+    laplacian = float(cv2.Laplacian(grey, cv2.CV_64F).var())
+
+    # 2. Tenengrad (Sobel gradient energy)
+    gx = cv2.Sobel(grey, cv2.CV_64F, 1, 0, ksize=3)
+    gy = cv2.Sobel(grey, cv2.CV_64F, 0, 1, ksize=3)
+    tenengrad = float(np.mean(gx ** 2 + gy ** 2))
+
+    # 3. Motion blur directional imbalance
+    gx_var = float(np.var(gx))
+    gy_var = float(np.var(gy))
+    motion_ratio = max(gx_var, gy_var) / (min(gx_var, gy_var) + 1e-6)
+
+    # 4. Brightness & contrast
+    brightness = float(np.mean(hsv[:, :, 2]))
+    contrast = float(np.std(grey))
+
+    lap_score = min(1.0, laplacian / 60.0)
+    ten_score = min(1.0, tenengrad / 450.0)
+    bright_score = 1.0 if 45.0 <= brightness <= 235.0 else max(0.0, brightness / 45.0)
+    contrast_score = min(1.0, contrast / 35.0)
+    quality_score = round(
+        0.35 * lap_score + 0.35 * ten_score + 0.15 * bright_score + 0.15 * contrast_score,
+        3,
+    )
+
+    return {
+        "width": int(w),
+        "height": int(h),
+        "laplacian": round(laplacian, 2),
+        "tenengrad": round(tenengrad, 2),
+        "brightness": round(brightness, 2),
+        "contrast": round(contrast, 2),
+        "motion_ratio": round(motion_ratio, 2),
+        "quality_score": quality_score,
+        "needs_enhancement": laplacian < 75.0 or brightness < 75.0 or contrast < 35.0,
+    }
+
+
+def enhance_abacus_image(img, quality=None):
+    """Apply edge-preserving denoising, CLAHE lighting normalization, and gentle sharpening."""
+    if quality is None:
+        quality = assess_image_quality(img)
+
+    out = img.copy()
+    # Edge-preserving denoise for noisy/low-light captures
+    if quality["brightness"] < 90.0 or quality["laplacian"] > 300.0:
+        out = cv2.bilateralFilter(out, 5, 35, 35)
+
+    # CLAHE on L-channel in LAB space for uneven/low lighting
+    if quality["brightness"] < 105.0 or quality["contrast"] < 42.0:
+        lab = cv2.cvtColor(out, cv2.COLOR_BGR2LAB)
+        l_chan, a_chan, b_chan = cv2.split(lab)
+        clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+        l_eq = clahe.apply(l_chan)
+        out = cv2.cvtColor(cv2.merge((l_eq, a_chan, b_chan)), cv2.COLOR_LAB2BGR)
+
+    # Gentle unsharp mask for slightly blurred images (recovers bead boundaries without artifacts)
+    if quality["laplacian"] < 80.0:
+        blurred = cv2.GaussianBlur(out, (0, 0), 1.4)
+        out = cv2.addWeighted(out, 1.45, blurred, -0.45, 0)
+
+    return out
+
+
 def find_frame(img):
     """Corners of the dark outer frame."""
     value = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[:, :, 2]
     level, _ = cv2.threshold(value, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    dark = (value < min(level, 90)).astype(np.uint8) * 255
+    dark = (value < min(level, 95)).astype(np.uint8) * 255
     contours, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
-        raise Unreadable("The abacus frame was not found. Capture again.")
+        raise Unreadable("Abacus is not fully visible.")
     outline = max(contours, key=cv2.contourArea)
+    area = cv2.contourArea(outline)
+    if area < 0.08 * value.size:
+        raise Unreadable("Please move the camera closer.")
     approx = cv2.approxPolyDP(outline, 0.02 * cv2.arcLength(outline, True), True)
-    if len(approx) != 4 or cv2.contourArea(approx) < 0.2 * value.size:
-        raise Unreadable("The whole abacus is not clearly visible. Capture again.")
+    if len(approx) != 4 or cv2.contourArea(approx) < 0.18 * value.size:
+        raise Unreadable("Abacus is not fully visible.")
     return order_corners(approx.reshape(4, 2).astype(np.float32))
 
 
@@ -49,9 +123,9 @@ def find_bar(board, bar_range=None):
     top = max(0, min(top, board.shape[0] - 2))
     bottom = max(top + 1, min(bottom, board.shape[0]))
     margin = max(10, min(30, board.shape[1] // 10))
-    rows = np.nonzero((value[top:bottom, margin:-margin] < 85).mean(axis=1) > 0.75)[0] + top
-    if not 6 <= len(rows) <= 36:
-        raise Unreadable("The central bar is hidden. Move your hands away and capture again.")
+    rows = np.nonzero((value[top:bottom, margin:-margin] < 90).mean(axis=1) > 0.72)[0] + top
+    if not 6 <= len(rows) <= 38:
+        raise Unreadable("Beads cannot be identified clearly.")
     return int(rows[0]), int(rows[-1]) + 1
 
 
@@ -65,7 +139,6 @@ def bead_mask(board, cal=None):
         upper = np.array(cal["hsv_upper"], dtype=np.uint8)
         mask = cv2.inRange(hsv, lower, upper) > 0
         if cal.get("use_adaptive_color"):
-            # Enhance local contrast for pale/wooden beads under uneven lighting
             clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
             v_eq = clahe.apply(hsv[:, :, 2])
             sat_ok = hsv[:, :, 1] > max(25, cal["saturation_min"] // 2)
@@ -96,7 +169,7 @@ def section_beads(column, bar_at_end, bead_h=None):
     for start, end in runs(column, bh):
         n = (end - start) / bh
         if abs(n - round(n)) > 0.3 or round(n) == 0:
-            raise Unreadable("A bead is hidden or unclear. Capture again.")
+            raise Unreadable("Beads cannot be identified clearly.")
         at_bar = (length - end if bar_at_end else start) <= 9
         at_frame = (start if bar_at_end else length - end) <= 22
         if not (at_bar or at_frame):
@@ -115,15 +188,15 @@ def _section_beads_detailed(column, bar_at_end, y_offset, x_center, cal):
     centers = []
     boxes = []
     fit_penalties = []
-    bar_tol = max(9, int(bh * 0.30))
+    bar_tol = max(10, int(bh * 0.32))
     frame_tol = max(22, int(bh * 0.65))
 
     for start, end in runs(column, bh):
         n = (end - start) / bh
         count = round(n)
         err = abs(n - count)
-        if err > 0.32 or count == 0:
-            raise Unreadable("A bead is hidden or unclear. Capture again.")
+        if err > 0.34 or count == 0:
+            raise Unreadable("Beads cannot be identified clearly.")
         fit_penalties.append(err)
         at_bar = (length - end if bar_at_end else start) <= bar_tol
         at_frame = (start if bar_at_end else length - end) <= frame_tol
@@ -132,7 +205,6 @@ def _section_beads_detailed(column, bar_at_end, y_offset, x_center, cal):
         total += count
         if at_bar:
             engaged += count
-        # Split run into individual bead centers/boxes (prevents double-counting)
         step = (end - start) / count
         for i in range(count):
             by1 = int(y_offset + start + i * step)
@@ -154,7 +226,7 @@ def read_rod(mask, x, bar):
     upper_total, upper = section_beads(strip[:bar[0]], bar_at_end=True)
     lower_total, lower = section_beads(strip[bar[1]:], bar_at_end=False)
     if upper_total != 1 or lower_total != 4:
-        raise Unreadable("Not all beads can be seen. Move your hands away and capture again.")
+        raise Unreadable("Beads cannot be identified clearly.")
     return 5 * upper + lower
 
 
@@ -176,7 +248,7 @@ def _read_rod_detailed(mask, x, bar, cal):
     )
 
     if u_total != 1 or l_total != 4:
-        raise Unreadable("Not all beads can be seen. Move your hands away and capture again.")
+        raise Unreadable("Beads cannot be identified clearly.")
 
     rod_conf = 0.5 * (u_conf + l_conf)
     return {
@@ -222,7 +294,7 @@ def read_fixed(img):
 
 
 def _read_13rod_board(board, cal, num_rods=3):
-    """Detect beads on the rightmost `num_rods` of a rectified 13-rod soroban (910x280)."""
+    """Detect beads from the center rod (index 6 = Ones) leftward on a 13-rod soroban."""
     rw = 910
     frame = 14
     spacing = (rw - 2 * frame) // 13
@@ -240,7 +312,7 @@ def _read_13rod_board(board, cal, num_rods=3):
     })
     bar = find_bar(board, rod_cal["bar_range"])
     mask = bead_mask(board, rod_cal)
-    center_idx = 6  # middle rod (7th of 13) = Ones; higher places go left
+    center_idx = 6
     start_idx = max(0, center_idx - num_rods + 1)
     target_xs = all_rod_x[start_idx:center_idx + 1]
     places = abacus_engine.place_names_for_digits(num_rods)
@@ -256,37 +328,69 @@ def _read_13rod_board(board, cal, num_rods=3):
 
 
 def read_detailed(img, calibration=None, num_rods=3):
-    """Full configurable CV pipeline supporting both 3-rod and 13-rod sorobans.
-
-    If the image is unclear, blurred, or confidence is below threshold, returns
-    status='UNCLEAR' instead of guessing or marking an answer wrong.
-    """
+    """Multi-metric quality + adaptive enhancement + 3-rod/13-rod Soroban detection."""
     cal = abacus_engine.normalize_calibration(calibration)
+    quality = assess_image_quality(img)
+
+    if min(quality["width"], quality["height"]) < 140:
+        return {
+            "status": "UNCLEAR",
+            "confidence": 0.0,
+            "quality": quality,
+            "frame_detected": False,
+            "message": "Please move the camera closer.",
+            "reason": "Image resolution is too low.",
+        }
+
+    if quality["brightness"] < 28.0:
+        return {
+            "status": "UNCLEAR",
+            "confidence": 0.0,
+            "quality": quality,
+            "frame_detected": False,
+            "message": "Insufficient lighting. Improve the lighting.",
+            "reason": "Image is too dark.",
+        }
+
+    # Only reject as severely blurred when BOTH Laplacian and Tenengrad fall below calibrated thresholds
+    if quality["laplacian"] < 6.0 and quality["tenengrad"] < 2500.0:
+        return {
+            "status": "UNCLEAR",
+            "confidence": 0.0,
+            "quality": quality,
+            "frame_detected": False,
+            "message": "Image is blurry. Please hold the camera steady.",
+            "reason": "Severe blur detected.",
+        }
+
+    # Enhance slightly blurred, dim, or noisy images before detection
+    proc_img = enhance_abacus_image(img, quality) if quality["needs_enhancement"] else img
+
     try:
-        sharpness = check_sharpness(img, cal["min_sharpness"])
         frame_found = True
         is_13rod = False
         try:
             if cal.get("frame_bounds") is not None:
                 corners = order_corners(np.float32(cal["frame_bounds"]))
             else:
-                corners = find_frame(img)
+                corners = find_frame(proc_img)
             w_est = float(np.linalg.norm(corners[1] - corners[0]))
             h_est = float(np.linalg.norm(corners[3] - corners[0]))
             is_13rod = (w_est / max(1.0, h_est)) >= 2.0
             if is_13rod:
-                board = rectify(img, corners, 910, 280)
+                board = rectify(proc_img, corners, 910, 280)
             elif cal.get("perspective_correction", True):
-                board = rectify(img, corners, cal["width"], cal["height"])
+                board = rectify(proc_img, corners, cal["width"], cal["height"])
             else:
-                board = cv2.resize(img, (cal["width"], cal["height"]))
+                board = cv2.resize(proc_img, (cal["width"], cal["height"]))
         except Unreadable:
-            # Fallback for tightly-cropped or digital abacus screenshots
             frame_found = False
-            ih, iw = img.shape[:2]
+            ih, iw = proc_img.shape[:2]
             corners = np.float32([[0, 0], [iw, 0], [iw, ih], [0, ih]])
             is_13rod = (iw / max(1.0, float(ih))) >= 2.0
-            board = cv2.resize(img, (910, 280) if is_13rod else (cal["width"], cal["height"]))
+            board = cv2.resize(proc_img, (910, 280) if is_13rod else (cal["width"], cal["height"]))
+
+        roi_quality = assess_image_quality(board)
 
         if is_13rod:
             bar, target_xs, _, beads, digits, rod_confs = _read_13rod_board(board, cal, num_rods=num_rods)
@@ -306,23 +410,26 @@ def read_detailed(img, calibration=None, num_rods=3):
             board_size = [cal["width"], cal["height"]]
             rod_x_out = list(cal["rod_x"])
 
-        sharp_score = min(1.0, sharpness / max(1.0, cal["min_sharpness"] * 3.0))
-        overall_conf = round(0.3 * sharp_score + 0.7 * (sum(rod_confs) / len(rod_confs)), 3)
+        overall_conf = round(0.3 * roi_quality["quality_score"] + 0.7 * (sum(rod_confs) / len(rod_confs)), 3)
 
         if overall_conf < cal["confidence_threshold"]:
             return {
                 "status": "UNCLEAR",
                 "confidence": overall_conf,
-                "sharpness": round(sharpness, 2),
+                "quality": quality,
+                "roi_quality": roi_quality,
                 "frame_detected": frame_found,
-                "message": UNCLEAR_MESSAGE,
+                "message": "Beads cannot be identified clearly.",
                 "reason": "Detection confidence below threshold.",
             }
 
         return {
             "status": "OK",
             "confidence": overall_conf,
-            "sharpness": round(sharpness, 2),
+            "sharpness": quality["laplacian"],
+            "quality": quality,
+            "roi_quality": roi_quality,
+            "enhanced": quality["needs_enhancement"],
             "frame_detected": frame_found,
             "frame_corners": corners.tolist(),
             "bar_row": list(bar),
@@ -330,43 +437,59 @@ def read_detailed(img, calibration=None, num_rods=3):
             "board_size": board_size,
             "digits": digits,
             "beads": beads,
-            "message": "Abacus detected clearly.",
+            "message": "Image quality is good. Processing...",
         }
     except Unreadable as exc:
         return {
             "status": "UNCLEAR",
             "confidence": 0.0,
+            "quality": quality,
             "frame_detected": False,
-            "message": UNCLEAR_MESSAGE,
+            "message": str(exc),
             "reason": str(exc),
         }
 
 
 def detect_preview(img, calibration=None):
-    """Lightweight check for live camera preview positioning guidance."""
+    """Live camera preview quality & alignment feedback."""
     cal = abacus_engine.normalize_calibration(calibration)
-    sharpness = compute_sharpness(img)
-    if sharpness < cal["min_sharpness"]:
+    q = assess_image_quality(img)
+    if q["brightness"] < 28.0:
         return {
             "abacus_visible": False,
-            "sharpness": round(sharpness, 1),
+            "quality_sufficient": False,
+            "quality": q,
+            "sharpness": q["laplacian"],
             "confidence": 0.0,
-            "guidance": "Hold steady \u2013 image looks blurry.",
+            "guidance": "Insufficient lighting. Improve the lighting.",
+        }
+    if q["laplacian"] < 6.0 and q["tenengrad"] < 2500.0:
+        return {
+            "abacus_visible": False,
+            "quality_sufficient": False,
+            "quality": q,
+            "sharpness": q["laplacian"],
+            "confidence": 0.0,
+            "guidance": "Image is blurry. Please hold the camera steady.",
         }
     try:
         corners = (order_corners(np.float32(cal["frame_bounds"]))
                    if cal.get("frame_bounds") is not None else find_frame(img))
         return {
             "abacus_visible": True,
-            "sharpness": round(sharpness, 1),
-            "confidence": 0.85,
+            "quality_sufficient": True,
+            "quality": q,
+            "sharpness": q["laplacian"],
+            "confidence": 0.88,
             "frame_corners": corners.tolist(),
-            "guidance": "Abacus detected! Hold steady and tap Capture & Verify.",
+            "guidance": "Image quality is good. Processing...",
         }
     except Unreadable:
         return {
             "abacus_visible": False,
-            "sharpness": round(sharpness, 1),
-            "confidence": 0.2,
-            "guidance": "Align the whole abacus inside the frame.",
+            "quality_sufficient": q["quality_score"] >= 0.4,
+            "quality": q,
+            "sharpness": q["laplacian"],
+            "confidence": 0.25,
+            "guidance": "Abacus is not fully visible. Align inside the guide.",
         }

@@ -45,8 +45,11 @@
         <button type="button" id="close-cam-btn" class="plain">Close</button>
       </div>
     </div>
-    <video id="student-video" autoplay playsinline muted style="margin-top:10px;"></video>
-    <p id="cam-status" style="color:#555;margin-top:6px;">Starting camera...</p>
+    <div class="cam-wrap">
+      <video id="student-video" autoplay playsinline muted style="margin-top:10px;"></video>
+      <div class="abacus-guide-box" aria-hidden="true"><span>Align full abacus here</span></div>
+    </div>
+    <p id="cam-status" class="guidance-pill" style="margin-top:8px;">Starting camera...</p>
   </div>
 </div>
 
@@ -116,6 +119,7 @@ const studentId = ctx.studentId;
 
 let mediaStream = null;
 let facingMode = 'environment';
+let previewTimer = null;
 const video = document.getElementById('student-video');
 const captureBtn = document.getElementById('capture-btn');
 const camPanel = document.getElementById('camera-panel');
@@ -152,17 +156,46 @@ async function startCamera() {
   camPanel.classList.remove('hidden');
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 520 }, facingMode: { ideal: facingMode } }
+      video: {
+        width: { ideal: 960 }, height: { ideal: 540 },
+        facingMode: { ideal: facingMode },
+        advanced: [{ focusMode: 'continuous' }]
+      }
     });
     video.srcObject = mediaStream;
     video.onloadeddata = () => {
       captureBtn.disabled = false;
-      camStatus.textContent = 'Hold your physical abacus steady in the frame, then click Capture & Upload.';
+      camStatus.textContent = 'Hold your physical abacus steady inside the guide.';
+      startCamQualityLoop();
     };
   } catch (_) {
     camPanel.classList.add('hidden');
     document.getElementById('native-cam-input').click();
   }
+}
+
+function startCamQualityLoop() {
+  if (previewTimer) clearInterval(previewTimer);
+  previewTimer = setInterval(() => {
+    if (!video.videoWidth || !mediaStream) return;
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth; c.height = video.videoHeight;
+    c.getContext('2d').drawImage(video, 0, 0);
+    c.toBlob(async (blob) => {
+      if (!blob) return;
+      const fd = new FormData();
+      fd.append('photo', blob, 'preview.jpg');
+      try {
+        const res = await fetch('/api/vision/preview', {
+          method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+        });
+        const info = await res.json();
+        const qPct = info.quality ? Math.round(info.quality.quality_score * 100) : 0;
+        camStatus.textContent = `${info.guidance} (Quality: ${qPct}%, Sharpness: ${info.sharpness || 0})`;
+        camStatus.classList.toggle('visible', Boolean(info.quality_sufficient));
+      } catch (_) {}
+    }, 'image/jpeg', 0.7);
+  }, 1500);
 }
 
 document.getElementById('native-cam-input').addEventListener('change', (e) => {
@@ -171,6 +204,7 @@ document.getElementById('native-cam-input').addEventListener('change', (e) => {
 });
 
 function stopCamera() {
+  if (previewTimer) { clearInterval(previewTimer); previewTimer = null; }
   if (mediaStream) {
     mediaStream.getTracks().forEach(t => t.stop());
     mediaStream = null;
