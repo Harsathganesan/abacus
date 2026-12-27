@@ -776,8 +776,9 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
 
         u_cnt = len(u_box_dicts)
         l_cnt = len(l_box_dicts)
-        valid = (u_cnt == 1 and l_cnt == 4)
-        rod_conf = 1.0 if valid else max(0.25, 1.0 - 0.25 * (abs(u_cnt - 1) + abs(l_cnt - 4)))
+        exact_5 = (u_cnt == 1 and l_cnt == 4)
+        valid = (u_cnt >= 1 and l_cnt >= 1)
+        rod_conf = 1.0 if exact_5 else (0.85 if valid else 0.25)
         val = 5 * min(1, u_active) + min(4, l_active)
         all_boxes = u_box_dicts + l_box_dicts
 
@@ -860,7 +861,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
 
     if unclear_rods:
         detail = "; ".join(unclear_rods)
-        logger.warning("13-rod bead count mismatch: %s | table=%s", detail, debug_table)
+        logger.warning("Soroban rod missing beads: %s | table=%s", detail, debug_table)
         exc = Unreadable(f"Beads cannot be identified clearly ({detail}).")
         exc.debug_images = debug_images
         exc.rod_details = rod_details
