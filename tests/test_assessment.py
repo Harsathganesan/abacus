@@ -460,6 +460,16 @@ def test_reference_abacus_png_and_teacher_reverify(client):
     assert reverify.get_json()["verification"]["overall_status"] == "CORRECT"
 
 
+def test_13rod_soroban_detection():
+    res3 = reader.read_detailed(synth.soroban_13rod(247), num_rods=3)
+    assert res3["status"] == "OK"
+    assert res3["digits"] == [2, 4, 7]
+
+    res4 = reader.read_detailed(synth.soroban_13rod(1247), num_rods=4)
+    assert res4["status"] == "OK"
+    assert res4["digits"] == [1, 2, 4, 7]
+
+
 def test_infinite_digit_sums_supported(client):
     csrf = teacher_login(client)
     hdrs = {"X-CSRF-Token": csrf}

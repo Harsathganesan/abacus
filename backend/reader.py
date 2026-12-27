@@ -221,8 +221,40 @@ def read_fixed(img):
     return read_board(img[60:60 + config.HEIGHT, 80:80 + config.WIDTH])
 
 
-def read_detailed(img, calibration=None):
-    """Full configurable CV pipeline returning bead counts, centres, and confidence.
+def _read_13rod_board(board, cal, num_rods=3):
+    """Detect beads on the rightmost `num_rods` of a rectified 13-rod soroban (910x280)."""
+    rw = 910
+    frame = 14
+    spacing = (rw - 2 * frame) // 13
+    all_rod_x = [frame + int((i + 0.5) * spacing) for i in range(13)]
+    rod_cal = dict(cal)
+    rod_cal.update({
+        "width": rw,
+        "height": 280,
+        "bar_range": [60, 130],
+        "bead_h": 24,
+        "bead_w": 54,
+        "hsv_lower": [0, 70, 55],
+        "hsv_upper": [35, 255, 255],
+        "use_adaptive_color": True,
+    })
+    bar = find_bar(board, rod_cal["bar_range"])
+    mask = bead_mask(board, rod_cal)
+    target_xs = all_rod_x[-num_rods:]
+    places = abacus_engine.place_names_for_digits(num_rods)
+    beads = {}
+    digits = []
+    confs = []
+    for place, x in zip(places, target_xs):
+        info = _read_rod_detailed(mask, x, bar, rod_cal)
+        beads[place] = info
+        digits.append(info["digit"])
+        confs.append(info["confidence"])
+    return bar, target_xs, places, beads, digits, confs
+
+
+def read_detailed(img, calibration=None, num_rods=3):
+    """Full configurable CV pipeline supporting both 3-rod and 13-rod sorobans.
 
     If the image is unclear, blurred, or confidence is below threshold, returns
     status='UNCLEAR' instead of guessing or marking an answer wrong.
@@ -231,32 +263,46 @@ def read_detailed(img, calibration=None):
     try:
         sharpness = check_sharpness(img, cal["min_sharpness"])
         frame_found = True
+        is_13rod = False
         try:
             if cal.get("frame_bounds") is not None:
                 corners = order_corners(np.float32(cal["frame_bounds"]))
             else:
                 corners = find_frame(img)
-            if cal.get("perspective_correction", True):
+            w_est = float(np.linalg.norm(corners[1] - corners[0]))
+            h_est = float(np.linalg.norm(corners[3] - corners[0]))
+            is_13rod = (w_est / max(1.0, h_est)) >= 2.0
+            if is_13rod:
+                board = rectify(img, corners, 910, 280)
+            elif cal.get("perspective_correction", True):
                 board = rectify(img, corners, cal["width"], cal["height"])
             else:
                 board = cv2.resize(img, (cal["width"], cal["height"]))
         except Unreadable:
             # Fallback for tightly-cropped or digital abacus screenshots
             frame_found = False
-            corners = np.float32([[0, 0], [img.shape[1], 0], [img.shape[1], img.shape[0]], [0, img.shape[0]]])
-            board = cv2.resize(img, (cal["width"], cal["height"]))
+            ih, iw = img.shape[:2]
+            corners = np.float32([[0, 0], [iw, 0], [iw, ih], [0, ih]])
+            is_13rod = (iw / max(1.0, float(ih))) >= 2.0
+            board = cv2.resize(img, (910, 280) if is_13rod else (cal["width"], cal["height"]))
 
-        bar = find_bar(board, cal["bar_range"])
-        mask = bead_mask(board, cal)
-
-        beads = {}
-        digits = []
-        rod_confs = []
-        for place, x in zip(config.PLACES, cal["rod_x"]):
-            rod_info = _read_rod_detailed(mask, x, bar, cal)
-            beads[place] = rod_info
-            digits.append(rod_info["digit"])
-            rod_confs.append(rod_info["confidence"])
+        if is_13rod:
+            bar, target_xs, _, beads, digits, rod_confs = _read_13rod_board(board, cal, num_rods=num_rods)
+            board_size = [910, 280]
+            rod_x_out = target_xs
+        else:
+            bar = find_bar(board, cal["bar_range"])
+            mask = bead_mask(board, cal)
+            beads = {}
+            digits = []
+            rod_confs = []
+            for place, x in zip(config.PLACES, cal["rod_x"]):
+                rod_info = _read_rod_detailed(mask, x, bar, cal)
+                beads[place] = rod_info
+                digits.append(rod_info["digit"])
+                rod_confs.append(rod_info["confidence"])
+            board_size = [cal["width"], cal["height"]]
+            rod_x_out = list(cal["rod_x"])
 
         sharp_score = min(1.0, sharpness / max(1.0, cal["min_sharpness"] * 3.0))
         overall_conf = round(0.3 * sharp_score + 0.7 * (sum(rod_confs) / len(rod_confs)), 3)
@@ -266,7 +312,7 @@ def read_detailed(img, calibration=None):
                 "status": "UNCLEAR",
                 "confidence": overall_conf,
                 "sharpness": round(sharpness, 2),
-                "frame_detected": True,
+                "frame_detected": frame_found,
                 "message": UNCLEAR_MESSAGE,
                 "reason": "Detection confidence below threshold.",
             }
@@ -278,8 +324,8 @@ def read_detailed(img, calibration=None):
             "frame_detected": frame_found,
             "frame_corners": corners.tolist(),
             "bar_row": list(bar),
-            "rod_x": list(cal["rod_x"]),
-            "board_size": [cal["width"], cal["height"]],
+            "rod_x": rod_x_out,
+            "board_size": board_size,
             "digits": digits,
             "beads": beads,
             "message": "Abacus detected clearly.",

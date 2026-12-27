@@ -43,6 +43,42 @@ def abacus(value, colour=(35, 90, 170), stray=None):
     return img
 
 
+def soroban_13rod(value):
+    """Draw a 13-rod black-frame, orange-bead physical-style soroban reference image."""
+    total_rods = 13
+    rw, rh = 910, 280
+    frame = 14
+    bar_top, bar_bot = 82, 95
+    bw, bh = 54, 24
+    spacing = (rw - 2 * frame) // total_rods
+
+    img = np.full((rh, rw, 3), (255, 255, 255), np.uint8)
+    s = f"{value:03d}" if value <= 999 else str(value)
+    digits = [0] * max(0, total_rods - len(s)) + [int(c) for c in s[-total_rods:]]
+
+    for i, digit in enumerate(digits):
+        x = frame + int((i + 0.5) * spacing)
+        cv2.line(img, (x, frame), (x, rh - frame), (195, 215, 232), 6)  # cream wooden rod
+        upper_on, lower_on = divmod(digit, 5)
+        u_top = bar_top - bh if upper_on else frame
+        l_tops = [bar_bot + j * bh for j in range(lower_on)]
+        l_tops += [rh - frame - (4 - j) * bh for j in range(lower_on, 4)]
+        for top in [u_top] + l_tops:
+            pts = np.array([
+                (x - bw // 2, top + bh // 2), (x - 14, top), (x + 14, top),
+                (x + bw // 2, top + bh // 2), (x + 14, top + bh - 1), (x - 14, top + bh - 1),
+            ])
+            cv2.fillPoly(img, [pts], (31, 107, 217), cv2.LINE_AA)  # orange-brown in BGR
+            cv2.polylines(img, [pts], True, (15, 55, 115), 1, cv2.LINE_AA)
+
+    cv2.rectangle(img, (0, 0), (rw - 1, rh - 1), (24, 24, 24), frame * 2 - 1)
+    cv2.rectangle(img, (0, bar_top), (rw - 1, bar_bot), (20, 20, 20), -1)
+    for i in range(total_rods - 1, -1, -3):
+        x = frame + int((i + 0.5) * spacing)
+        cv2.circle(img, (x, (bar_top + bar_bot) // 2), 3, (20, 25, 230), -1)
+    return img
+
+
 def photograph(value, seed=0, condition="normal", **options):
     """Place the abacus on a table and imitate a camera picture."""
     rng = np.random.default_rng(seed)

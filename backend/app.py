@@ -663,8 +663,9 @@ def create_app(pin=None):
                 "reason": str(exc),
             }), 200
 
+        expected = json.loads(assessment["expected_configuration"])
         cal = db.get_active_calibration()
-        vision = reader.read_detailed(img, cal)
+        vision = reader.read_detailed(img, cal, num_rods=len(expected))
         if vision["status"] != "OK":
             return jsonify({
                 "status": "UNCLEAR",
@@ -673,14 +674,14 @@ def create_app(pin=None):
                 "reason": vision.get("reason", ""),
             }), 200
 
-        expected = json.loads(assessment["expected_configuration"])
         detected = {
             place: {
                 "upper": vision["beads"][place]["upper"],
                 "lower": vision["beads"][place]["lower"],
                 "digit": vision["beads"][place]["digit"],
             }
-            for place in config.PLACES
+            for place in expected.keys()
+            if place in vision["beads"]
         }
         verification = abacus_engine.verify_configuration(expected, detected)
 
@@ -703,10 +704,7 @@ def create_app(pin=None):
 
     @app.route("/api/reference-abacus/<int:value>.png")
     def api_reference_abacus_png(value):
-        if value <= 999:
-            img = synth.abacus(value, colour=(20, 25, 230))
-        else:
-            img = synth.abacus(value % 1000, colour=(20, 25, 230))
+        img = synth.soroban_13rod(value)
         ok, buf = cv2.imencode(".png", img)
         if not ok:
             abort(500)
@@ -738,8 +736,9 @@ def create_app(pin=None):
         if img is None:
             return jsonify({"status": "UNCLEAR", "message": "Could not load stored image."}), 400
 
+        expected = json.loads(sub["expected_configuration"])
         cal = db.get_active_calibration()
-        vision = reader.read_detailed(img, cal)
+        vision = reader.read_detailed(img, cal, num_rods=len(expected))
         if vision["status"] != "OK":
             return jsonify({
                 "status": "UNCLEAR",
@@ -748,14 +747,14 @@ def create_app(pin=None):
                 "reason": vision.get("reason", ""),
             }), 200
 
-        expected = json.loads(sub["expected_configuration"])
         detected = {
             place: {
                 "upper": vision["beads"][place]["upper"],
                 "lower": vision["beads"][place]["lower"],
                 "digit": vision["beads"][place]["digit"],
             }
-            for place in config.PLACES
+            for place in expected.keys()
+            if place in vision["beads"]
         }
         verification = abacus_engine.verify_configuration(expected, detected)
         db.update_submission_verification(attempt_id, detected, verification, vision["confidence"])

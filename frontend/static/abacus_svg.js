@@ -1,8 +1,7 @@
 /**
- * Render an N-rod red-themed soroban abacus dynamically as an inline SVG.
- * @param {HTMLElement} container
- * @param {Object} config - { hundreds: {upper, lower}, tens: {upper, lower}, ones: {upper, lower}, ... }
- * @param {Object} options - { errorRods: ['ones'], allCorrect: false }
+ * Render a 13-rod physical-style Soroban abacus (Black frame, cream rods,
+ * red unit dots on the reckoning bar, orange/brown beads).
+ * Places are right-aligned to the rightmost rods (Ones = rod 13, Tens = rod 12, ...).
  */
 window.renderAbacusSVG = function renderAbacusSVG(container, config, options = {}) {
   if (!container || !config) return;
@@ -22,76 +21,94 @@ window.renderAbacusSVG = function renderAbacusSVG(container, config, options = {
   });
   if (!places.length) return;
 
-  const formatLabel = (p) => {
+  const TOTAL_RODS = Math.max(13, places.length);
+  const rodOffset = TOTAL_RODS - places.length;
+
+  const rodSpacing = 58;
+  const padX = 22;
+  const W = padX * 2 + TOTAL_RODS * rodSpacing;
+  const H = 260;
+  const frameTop = 26;
+  const frameH = 200;
+  const barY = 82;
+  const beadW = 48;
+  const beadH = 19;
+
+  const frameStroke = allCorrect ? '#1b5e20' : '#181818';
+  const barFill = allCorrect ? '#1b5e20' : '#141414';
+
+  const formatShort = (p) => {
     const map = {
-      ones: 'Ones', tens: 'Tens', hundreds: 'Hundreds',
-      thousands: 'Thousands', ten_thousands: '10-Thousands',
-      hundred_thousands: '100-Thousands', millions: 'Millions'
+      ones: 'O', tens: 'T', hundreds: 'H',
+      thousands: 'Th', ten_thousands: '10Th',
+      hundred_thousands: '100Th', millions: 'M'
     };
-    return map[p] || p.replace('_', ' ');
+    return map[p] || p;
   };
 
-  const rodSpacing = 120;
-  const padX = 20;
-  const W = Math.max(420, padX * 2 + places.length * rodSpacing + 20);
-  const H = 290;
-  const frameTop = 30;
-  const frameH = 230;
-  const barY = 95;
-  const startX = (W - (places.length - 1) * rodSpacing) / 2;
-  const rodXs = places.map((_, i) => startX + i * rodSpacing);
-  const beadW = 64;
-  const beadH = 22;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:780px;display:block;margin:auto;" xmlns="http://www.w3.org/2000/svg">`;
+  // Outer black frame
+  svg += `<rect x="${padX}" y="${frameTop}" width="${W - padX * 2}" height="${frameH}" rx="8" fill="#ffffff" stroke="${frameStroke}" stroke-width="11"/>`;
 
-  const frameStroke = allCorrect ? '#2e7d32' : '#7b1f1f';
-  const barFill = allCorrect ? '#1b5e20' : '#5e1414';
-
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${Math.max(420, places.length * 135)}px;display:block;margin:auto;" xmlns="http://www.w3.org/2000/svg">`;
-  svg += `<rect x="${padX}" y="${frameTop}" width="${W - padX * 2}" height="${frameH}" rx="10" fill="#fffafa" stroke="${frameStroke}" stroke-width="10"/>`;
-
-  places.forEach((p, idx) => {
-    if (errorRods.has(p)) {
-      svg += `<rect x="${rodXs[idx] - 46}" y="${frameTop + 6}" width="92" height="${frameH - 12}" rx="6" fill="rgba(211,47,47,0.12)" stroke="#d32f2f" stroke-width="2" stroke-dasharray="5,3"/>`;
+  // Draw all 13 rods
+  const rodXs = [];
+  for (let i = 0; i < TOTAL_RODS; i++) {
+    const rx = padX + rodSpacing * (i + 0.5);
+    rodXs.push(rx);
+    const placeIdx = i - rodOffset;
+    const placeName = placeIdx >= 0 ? places[placeIdx] : null;
+    if (placeName && errorRods.has(placeName)) {
+      svg += `<rect x="${rx - 27}" y="${frameTop + 6}" width="54" height="${frameH - 12}" rx="4" fill="rgba(230,25,20,0.14)" stroke="#e61914" stroke-width="2" stroke-dasharray="4,3"/>`;
     }
-  });
+    svg += `<line x1="${rx}" y1="${frameTop + 5}" x2="${rx}" y2="${frameTop + frameH - 5}" stroke="#e6d3b3" stroke-width="6"/>`;
+  }
 
-  rodXs.forEach((rx) => {
-    svg += `<line x1="${rx}" y1="${frameTop + 5}" x2="${rx}" y2="${frameTop + frameH - 5}" stroke="#b8a8a8" stroke-width="6"/>`;
-  });
+  // Reckoning bar + red unit dots (standard every 3rd rod from right: Ones, Thousands, ...)
+  svg += `<rect x="${padX + 4}" y="${barY}" width="${W - padX * 2 - 8}" height="11" fill="${barFill}"/>`;
+  for (let i = TOTAL_RODS - 1; i >= 0; i -= 3) {
+    svg += `<circle cx="${rodXs[i]}" cy="${barY + 5.5}" r="2.8" fill="#e61914"/>`;
+  }
 
-  svg += `<rect x="${padX + 4}" y="${barY}" width="${W - padX * 2 - 8}" height="12" fill="${barFill}"/>`;
-
+  // Orange-brown soroban bicone beads
   const drawBead = (cx, cy, fill, active) => {
     const hw = beadW / 2;
     const hh = beadH / 2;
-    const pts = `${cx - hw},${cy} ${cx - hw * 0.55},${cy - hh} ${cx + hw * 0.55},${cy - hh} ${cx + hw},${cy} ${cx + hw * 0.55},${cy + hh} ${cx - hw * 0.55},${cy + hh}`;
-    const stroke = active ? '#2b0606' : '#8a5a5a';
-    const sw = active ? 2 : 1;
-    const opacity = active ? '1' : '0.42';
+    const pts = `${cx - hw},${cy} ${cx - hw * 0.52},${cy - hh} ${cx + hw * 0.52},${cy - hh} ${cx + hw},${cy} ${cx + hw * 0.52},${cy + hh} ${cx - hw * 0.52},${cy + hh}`;
+    const stroke = active ? '#4a2104' : '#7a3e12';
+    const sw = active ? 1.8 : 1.1;
+    const opacity = active ? '1' : '0.68';
     return `<polygon points="${pts}" fill="${fill}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="${sw}"/>`;
   };
 
-  places.forEach((p, idx) => {
-    const rx = rodXs[idx];
-    const rod = config[p] || { upper: 0, lower: 0 };
-    const fill = allCorrect ? '#2e7d32' : (errorRods.has(p) ? '#ff1744' : '#e61914');
+  for (let i = 0; i < TOTAL_RODS; i++) {
+    const rx = rodXs[i];
+    const placeIdx = i - rodOffset;
+    const placeName = placeIdx >= 0 ? places[placeIdx] : null;
+    const rod = placeName ? (config[placeName] || { upper: 0, lower: 0 }) : { upper: 0, lower: 0 };
 
-    const upperY = rod.upper ? (barY - beadH / 2 - 2) : (frameTop + 18);
+    const isErr = placeName && errorRods.has(placeName);
+    const fill = isErr ? '#e61914' : (allCorrect && placeName ? '#2e7d32' : '#d96b1f');
+
+    // Upper bead (active = pushed DOWN touching bar)
+    const upperY = rod.upper ? (barY - beadH / 2 - 2) : (frameTop + 16);
     svg += drawBead(rx, upperY, fill, Boolean(rod.upper));
 
-    for (let i = 0; i < 4; i++) {
-      const isActive = i < rod.lower;
+    // 4 Lower beads (active = pushed UP touching bar)
+    for (let b = 0; b < 4; b++) {
+      const isActive = b < rod.lower;
       const cy = isActive
-        ? (barY + 12 + beadH / 2 + 2 + i * (beadH + 2))
-        : (frameTop + frameH - 18 - (3 - i) * (beadH + 2));
+        ? (barY + 11 + beadH / 2 + 2 + b * (beadH + 2))
+        : (frameTop + frameH - 16 - (3 - b) * (beadH + 2));
       svg += drawBead(rx, cy, fill, isActive);
     }
 
-    const digit = 5 * (rod.upper ? 1 : 0) + (rod.lower || 0);
-    const labelColor = allCorrect ? '#1b5e20' : (errorRods.has(p) ? '#c62828' : '#3b1515');
-    svg += `<text x="${rx}" y="18" text-anchor="middle" font-size="13" font-weight="700" fill="${labelColor}">${formatLabel(p)}</text>`;
-    svg += `<text x="${rx}" y="${H - 6}" text-anchor="middle" font-size="15" font-weight="700" fill="${labelColor}">${digit} (U${rod.upper ? 1 : 0} L${rod.lower || 0})</text>`;
-  });
+    if (placeName) {
+      const digit = 5 * (rod.upper ? 1 : 0) + (rod.lower || 0);
+      const labelColor = isErr ? '#e61914' : (allCorrect ? '#1b5e20' : '#222');
+      svg += `<text x="${rx}" y="17" text-anchor="middle" font-size="13" font-weight="700" fill="${labelColor}">${formatShort(placeName)}</text>`;
+      svg += `<text x="${rx}" y="${H - 10}" text-anchor="middle" font-size="13" font-weight="700" fill="${labelColor}">${digit}</text>`;
+    }
+  }
 
   svg += `</svg>`;
   container.innerHTML = svg;
