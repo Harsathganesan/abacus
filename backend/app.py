@@ -22,6 +22,7 @@ import config
 import database as db
 import exercise
 import reader
+import storage
 
 
 def decode(upload):
@@ -115,8 +116,7 @@ def create_app(pin=None):
             return redirect(url_for("dashboard_page"))
         if session.get("student_id"):
             return redirect(url_for("student_dashboard_page"))
-        students = db.query("SELECT * FROM students ORDER BY name")
-        return render_template("login.html", students=students)
+        return render_template("login.html")
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -133,7 +133,9 @@ def create_app(pin=None):
             else:
                 identifier = (request.form.get("identifier") or "").strip()
                 password = request.form.get("password") or ""
-                if identifier and password:
+                if not identifier or not password:
+                    flash("Enter your username/email and password.")
+                else:
                     teacher = db.authenticate_teacher(identifier, password)
                     if teacher:
                         session.pop("student_id", None)
@@ -141,14 +143,8 @@ def create_app(pin=None):
                         session["teacher"] = True
                         session["teacher_name"] = teacher["display_name"]
                         return redirect(url_for("dashboard_page"))
-                # Dummy sign-in fallback when fields are blank or testing
-                session.pop("student_id", None)
-                session.pop("student_name", None)
-                session["teacher"] = True
-                session["teacher_name"] = identifier or "Teacher"
-                return redirect(url_for("dashboard_page"))
-        students = db.query("SELECT * FROM students ORDER BY name")
-        return render_template("login.html", students=students)
+                    flash("Invalid username/email or password.")
+        return render_template("login.html")
 
     @app.route("/teacher-register", methods=["POST"])
     def teacher_register():
@@ -171,17 +167,15 @@ def create_app(pin=None):
 
     @app.route("/student-login", methods=["POST"])
     def student_login():
-        sid = request.form.get("student_id", type=int)
         sname = (request.form.get("student_name") or "").strip()
-        dob = (request.form.get("dob") or "").strip() or None
-        if sname:
-            student = db.get_or_create_student(sname, dob=dob)
-        elif sid:
-            student = db.query_one("SELECT * FROM students WHERE id=?", (sid,))
-            if not student:
-                student = db.get_or_create_student("Student", dob=dob)
-        else:
-            student = db.get_or_create_student("Student", dob=dob)
+        dob = (request.form.get("dob") or "").strip()
+        if not sname or not dob:
+            flash("Enter your registered username and Date of Birth.")
+            return redirect(url_for("login"))
+        student = db.authenticate_student(sname, dob)
+        if not student:
+            flash("Invalid student name or Date of Birth. Ask your teacher to register you.")
+            return redirect(url_for("login"))
         session.pop("teacher", None)
         session["student_id"] = student["id"]
         session["student_name"] = student["name"]
@@ -247,11 +241,8 @@ def create_app(pin=None):
     @app.route("/assessments")
     @teacher_only
     def assessments_page():
-        students = db.query(
-            "SELECT s.*, c.name AS class_name FROM students s "
-            "LEFT JOIN classes c ON c.id = s.class_id ORDER BY s.name"
-        )
-        classes = db.query("SELECT * FROM classes ORDER BY name")
+        students = db.list_students_with_stats()
+        classes = db.list_classes()
         return render_template("assessments.html", students=students, classes=classes)
 
     @app.route("/checking")
@@ -262,24 +253,16 @@ def create_app(pin=None):
     @app.route("/history")
     @teacher_only
     def history_page():
-        submissions = db.query(
-            "SELECT a.*, aa.question_text, aa.answer "
-            "FROM assessment_attempts a "
-            "JOIN abacus_assessments aa ON aa.id = a.assessment_id "
-            "ORDER BY a.id DESC LIMIT 100"
-        )
+        submissions = db.list_submissions(100)
         return render_template("history.html", submissions=submissions)
 
     @app.route("/history/sum/<int:assessment_id>")
     @teacher_only
     def history_sum_detail(assessment_id):
-        assessment = db.query_one("SELECT * FROM abacus_assessments WHERE id=?", (assessment_id,))
+        assessment = db.get_assessment(assessment_id)
         if not assessment:
             abort(404)
-        assign_count = db.query_one(
-            "SELECT COUNT(*) AS n FROM assessment_assignments WHERE assessment_id=?",
-            (assessment_id,)
-        )["n"]
+        assign_count = db.count_assignments(assessment_id)
         expected = json.loads(assessment["expected_configuration"])
         return render_template(
             "history_detail.html",
@@ -292,13 +275,7 @@ def create_app(pin=None):
     @app.route("/history/submission/<int:attempt_id>")
     @teacher_only
     def history_submission_detail(attempt_id):
-        sub = db.query_one(
-            "SELECT a.*, aa.question_text, aa.answer "
-            "FROM assessment_attempts a "
-            "JOIN abacus_assessments aa ON aa.id = a.assessment_id "
-            "WHERE a.id=?",
-            (attempt_id,)
-        )
+        sub = db.get_submission(attempt_id)
         if not sub:
             abort(404)
         return render_template("history_detail.html", mode="submission", sub=sub)
@@ -312,23 +289,9 @@ def create_app(pin=None):
     @app.route("/students")
     @teacher_only
     def students_page():
-        students = db.query(
-            "SELECT s.*, c.name AS class_name, "
-            "COUNT(a.id) AS total_attempts, "
-            "COALESCE(SUM(CASE WHEN a.overall_status='CORRECT' THEN 1 ELSE 0 END), 0) AS correct_count, "
-            "COALESCE(SUM(CASE WHEN a.overall_status='WRONG' THEN 1 ELSE 0 END), 0) AS wrong_count "
-            "FROM students s "
-            "LEFT JOIN classes c ON c.id = s.class_id "
-            "LEFT JOIN assessment_attempts a ON a.student_id = s.id "
-            "GROUP BY s.id ORDER BY s.name"
-        )
-        submissions = db.query(
-            "SELECT a.*, aa.question_text, aa.answer "
-            "FROM assessment_attempts a "
-            "JOIN abacus_assessments aa ON aa.id = a.assessment_id "
-            "ORDER BY a.id DESC LIMIT 100"
-        )
-        classes = db.query("SELECT * FROM classes ORDER BY name")
+        students = db.list_students_with_stats()
+        submissions = db.list_submissions(100)
+        classes = db.list_classes()
         return render_template("students.html", students=students,
                                submissions=submissions, classes=classes)
 
@@ -336,6 +299,8 @@ def create_app(pin=None):
     def uploaded_file(filename):
         if not (session.get("teacher") or session.get("student_id")):
             abort(401)
+        if filename.startswith(("http://", "https://")):
+            return redirect(filename)
         return send_from_directory(config.CAPTURE_DIR, filename)
 
     @app.route("/student/dashboard")
@@ -343,51 +308,24 @@ def create_app(pin=None):
         sid = session.get("student_id")
         if not sid:
             return redirect(url_for("login"))
-        student = db.query_one(
-            "SELECT s.*, c.name AS class_name FROM students s "
-            "LEFT JOIN classes c ON c.id = s.class_id WHERE s.id=?", (sid,)
-        )
+        student, assigned, stats = db.get_student_dashboard(sid)
         if not student:
             return redirect(url_for("login"))
-        assigned = db.query(
-            "SELECT aa.id AS assignment_id, aa.status AS assignment_status, aa.assigned_at, "
-            "a.id AS assessment_id, a.question_text, a.created_at "
-            "FROM assessment_assignments aa "
-            "JOIN abacus_assessments a ON a.id = aa.assessment_id "
-            "WHERE aa.student_id = ? OR aa.class_id = ? "
-            "ORDER BY aa.id DESC LIMIT 10",
-            (student["id"], student["class_id"])
-        )
-        stats = db.query_one(
-            "SELECT "
-            "(SELECT COUNT(*) FROM assessment_assignments WHERE student_id=? OR class_id=?) AS total_assigned, "
-            "(SELECT COUNT(*) FROM assessment_attempts WHERE student_id=? AND overall_status='CORRECT') AS correct_count, "
-            "(SELECT COUNT(*) FROM assessment_attempts WHERE student_id=? AND overall_status='WRONG') AS wrong_count",
-            (student["id"], student["class_id"], student["id"], student["id"])
-        )
         return render_template("student_dashboard.html", student=student,
-                               assigned=assigned, stats=dict(stats) if stats else {})
+                               assigned=assigned, stats=stats)
 
     @app.route("/student/solve/<int:assessment_id>")
     def student_solve_page(assessment_id):
         sid = session.get("student_id")
         if not sid:
             return redirect(url_for("login"))
-        assessment = db.query_one("SELECT * FROM abacus_assessments WHERE id=?", (assessment_id,))
+        assessment, assignment_id, attempts = db.get_student_solve_context(assessment_id, sid)
         if not assessment:
             abort(404)
-        assignment = db.query_one(
-            "SELECT id FROM assessment_assignments WHERE assessment_id=? AND student_id=? ORDER BY id DESC LIMIT 1",
-            (assessment_id, sid)
-        )
-        attempts = db.query(
-            "SELECT * FROM assessment_attempts WHERE student_id=? AND assessment_id=? ORDER BY attempt_number DESC",
-            (sid, assessment_id)
-        )
         return render_template(
             "student_solve.html",
             assessment=assessment,
-            assignment_id=assignment["id"] if assignment else None,
+            assignment_id=assignment_id,
             attempts=attempts,
             student_id=sid,
         )
@@ -397,25 +335,14 @@ def create_app(pin=None):
         sid = session.get("student_id")
         if not sid:
             return redirect(url_for("login"))
-        student = db.query_one(
-            "SELECT s.*, c.name AS class_name FROM students s "
-            "LEFT JOIN classes c ON c.id = s.class_id WHERE s.id=?", (sid,)
-        )
-        stats = db.query_one(
-            "SELECT COUNT(*) AS total_attempts, "
-            "COALESCE(SUM(CASE WHEN overall_status='CORRECT' THEN 1 ELSE 0 END), 0) AS correct_count, "
-            "COALESCE(SUM(CASE WHEN overall_status='WRONG' THEN 1 ELSE 0 END), 0) AS wrong_count "
-            "FROM assessment_attempts WHERE student_id=?", (sid,)
-        )
-        return render_template("student_profile.html", student=student,
-                               stats=dict(stats) if stats else {})
+        student, _, stats = db.get_student_dashboard(sid)
+        if not student:
+            return redirect(url_for("login"))
+        return render_template("student_profile.html", student=student, stats=stats)
 
     @app.route("/my-assessments")
     def my_assessments_page():
-        students = db.query(
-            "SELECT s.*, c.name AS class_name FROM students s "
-            "LEFT JOIN classes c ON c.id = s.class_id ORDER BY s.name"
-        )
+        students = db.list_students_with_stats()
         selected_student = session.get("student_id")
         if not selected_student and students:
             selected_student = students[0]["id"]
@@ -509,15 +436,16 @@ def create_app(pin=None):
         data = request.get_json(silent=True) or {}
         name = str(data.get("name", "")).strip()
         class_id = data.get("class_id")
-        if not name:
-            return jsonify({"error": "Student name is required"}), 400
-        s = db.get_or_create_student(name, int(class_id) if class_id else None)
+        dob = str(data.get("dob", "")).strip() or None
+        if not name or not dob:
+            return jsonify({"error": "Student name and Date of Birth are required"}), 400
+        s = db.get_or_create_student(name, int(class_id) if class_id else None, dob=dob)
         return jsonify({"student": dict(s)}), 201
 
     @app.route("/api/students/<int:student_id>", methods=["DELETE"])
     @teacher_only
     def api_delete_student(student_id):
-        db.execute("DELETE FROM students WHERE id=?", (student_id,))
+        db.delete_student(student_id)
         return jsonify({"deleted": True, "id": student_id})
 
     @app.route("/api/expected-abacus", methods=["POST"])
@@ -534,33 +462,7 @@ def create_app(pin=None):
     @app.route("/api/assessments", methods=["GET"])
     @teacher_only
     def api_list_assessments():
-        rows = db.query("SELECT * FROM abacus_assessments ORDER BY id DESC")
-        out = []
-        for r in rows:
-            item = dict(r)
-            item["expected_configuration"] = json.loads(item["expected_configuration"])
-            assignments = db.query(
-                "SELECT aa.*, s.name AS student_name, c.name AS class_name "
-                "FROM assessment_assignments aa "
-                "LEFT JOIN students s ON s.id = aa.student_id "
-                "LEFT JOIN classes c ON c.id = aa.class_id "
-                "WHERE aa.assessment_id=?",
-                (r["id"],)
-            )
-            item["assignments"] = [dict(a) for a in assignments]
-            submissions = db.query(
-                "SELECT * FROM assessment_attempts WHERE assessment_id=? ORDER BY id DESC LIMIT 20",
-                (r["id"],)
-            )
-            item["submissions"] = []
-            for sub in submissions:
-                sdict = dict(sub)
-                sdict["expected_configuration"] = json.loads(sdict["expected_configuration"])
-                sdict["detected_configuration"] = json.loads(sdict["detected_configuration"])
-                sdict["feedback"] = json.loads(sdict["feedback_json"])
-                item["submissions"].append(sdict)
-            out.append(item)
-        return jsonify({"assessments": out})
+        return jsonify({"assessments": db.list_assessments()})
 
     @app.route("/api/assessments", methods=["POST"])
     @teacher_only
@@ -579,28 +481,12 @@ def create_app(pin=None):
         if not question_text:
             question_text = f"Show {answer} on the abacus"
 
-        aid = db.execute(
-            "INSERT INTO abacus_assessments (question_text, answer, difficulty, expected_configuration) "
-            "VALUES (?,?,?,?)",
-            (question_text, answer, difficulty, json.dumps(expected))
+        aid = db.create_assessment(
+            question_text, answer, difficulty, expected,
+            assign_all=bool(data.get("assign_all")),
+            student_id=data.get("student_id"),
+            class_id=data.get("class_id"),
         )
-
-        # Optional immediate assignment (all students, class, or single student)
-        assign_all = bool(data.get("assign_all"))
-        student_id = data.get("student_id")
-        class_id = data.get("class_id")
-        if assign_all:
-            all_students = db.query("SELECT id FROM students")
-            for st in all_students:
-                db.execute(
-                    "INSERT INTO assessment_assignments (assessment_id, student_id) VALUES (?,?)",
-                    (aid, st["id"])
-                )
-        elif student_id or class_id:
-            db.execute(
-                "INSERT INTO assessment_assignments (assessment_id, student_id, class_id) VALUES (?,?,?)",
-                (aid, int(student_id) if student_id else None, int(class_id) if class_id else None)
-            )
 
         return jsonify({
             "id": aid,
@@ -613,7 +499,7 @@ def create_app(pin=None):
     @app.route("/api/assessments/<int:assessment_id>", methods=["PUT"])
     @teacher_only
     def api_update_assessment(assessment_id):
-        existing = db.query_one("SELECT * FROM abacus_assessments WHERE id=?", (assessment_id,))
+        existing = db.get_assessment(assessment_id)
         if not existing:
             return jsonify({"error": "Assessment not found"}), 404
         data = request.get_json(silent=True) or {}
@@ -627,11 +513,7 @@ def create_app(pin=None):
         except (TypeError, ValueError) as exc:
             return jsonify({"error": str(exc)}), 400
 
-        db.execute(
-            "UPDATE abacus_assessments SET question_text=?, answer=?, difficulty=?, "
-            "expected_configuration=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-            (question_text, answer, difficulty, json.dumps(expected), assessment_id)
-        )
+        db.update_assessment(assessment_id, question_text, answer, difficulty, expected)
         return jsonify({
             "id": assessment_id,
             "question_text": question_text,
@@ -643,37 +525,26 @@ def create_app(pin=None):
     @app.route("/api/assessments/<int:assessment_id>", methods=["DELETE"])
     @teacher_only
     def api_delete_assessment(assessment_id):
-        existing = db.query_one("SELECT id FROM abacus_assessments WHERE id=?", (assessment_id,))
+        existing = db.get_assessment(assessment_id)
         if not existing:
             return jsonify({"error": "Assessment not found"}), 404
-        db.execute("DELETE FROM abacus_assessments WHERE id=?", (assessment_id,))
+        db.delete_assessment(assessment_id)
         return jsonify({"deleted": True, "id": assessment_id})
 
     @app.route("/api/assessments/<int:assessment_id>/assign", methods=["POST"])
     @teacher_only
     def api_assign_assessment(assessment_id):
-        existing = db.query_one("SELECT id FROM abacus_assessments WHERE id=?", (assessment_id,))
+        existing = db.get_assessment(assessment_id)
         if not existing:
             return jsonify({"error": "Assessment not found"}), 404
         data = request.get_json(silent=True) or {}
         assign_all = bool(data.get("assign_all"))
         student_id = data.get("student_id")
         class_id = data.get("class_id")
-        if assign_all:
-            all_students = db.query("SELECT id FROM students")
-            for st in all_students:
-                db.execute(
-                    "INSERT INTO assessment_assignments (assessment_id, student_id) VALUES (?,?)",
-                    (assessment_id, st["id"])
-                )
-            return jsonify({"assigned_all": len(all_students), "assessment_id": assessment_id}), 201
-        if not student_id and not class_id:
+        if not assign_all and not student_id and not class_id:
             return jsonify({"error": "Select a student, class, or All Students to assign"}), 400
-        assign_id = db.execute(
-            "INSERT INTO assessment_assignments (assessment_id, student_id, class_id) VALUES (?,?,?)",
-            (assessment_id, int(student_id) if student_id else None, int(class_id) if class_id else None)
-        )
-        return jsonify({"assignment_id": assign_id, "assessment_id": assessment_id}), 201
+        res = db.assign_assessment(assessment_id, assign_all=assign_all, student_id=student_id, class_id=class_id)
+        return jsonify({**res, "assessment_id": assessment_id}), 201
 
     @app.route("/api/student/assessments", methods=["GET"])
     def api_student_assessments():
@@ -682,48 +553,11 @@ def create_app(pin=None):
         if student_name and not student_id:
             s = db.get_or_create_student(student_name)
             student_id = s["id"]
+        items = db.get_student_assessments(student_id)
+        if items is None:
+            return jsonify({"error": "Student not found"}), 404
         if student_id:
-            student = db.query_one("SELECT * FROM students WHERE id=?", (student_id,))
-            if not student:
-                return jsonify({"error": "Student not found"}), 404
-            session["student_id"] = student["id"]
-            rows = db.query(
-                "SELECT aa.id AS assignment_id, aa.status AS assignment_status, aa.assigned_at, "
-                "a.id AS assessment_id, a.question_text, a.answer, a.difficulty, a.expected_configuration "
-                "FROM assessment_assignments aa "
-                "JOIN abacus_assessments a ON a.id = aa.assessment_id "
-                "WHERE aa.student_id = ? OR aa.class_id = ? "
-                "ORDER BY aa.id DESC",
-                (student["id"], student["class_id"])
-            )
-        else:
-            rows = db.query(
-                "SELECT NULL AS assignment_id, 'assigned' AS assignment_status, a.created_at AS assigned_at, "
-                "a.id AS assessment_id, a.question_text, a.answer, a.difficulty, a.expected_configuration "
-                "FROM abacus_assessments a ORDER BY a.id DESC"
-            )
-
-        items = []
-        for r in rows:
-            d = dict(r)
-            d["expected_configuration"] = json.loads(d["expected_configuration"])
-            if student_id:
-                attempts = db.query(
-                    "SELECT id, overall_status, hundreds_status, tens_status, ones_status, "
-                    "detection_confidence, attempt_number, feedback_json, detected_configuration, created_at "
-                    "FROM assessment_attempts WHERE student_id=? AND assessment_id=? "
-                    "ORDER BY attempt_number DESC",
-                    (student_id, r["assessment_id"])
-                )
-                d["attempts"] = [
-                    {**dict(att),
-                     "feedback": json.loads(att["feedback_json"]),
-                     "detected_configuration": json.loads(att["detected_configuration"])}
-                    for att in attempts
-                ]
-            else:
-                d["attempts"] = []
-            items.append(d)
+            session["student_id"] = student_id
         return jsonify({"assessments": items})
 
     @app.route("/api/vision/preview", methods=["POST"])
@@ -777,12 +611,12 @@ def create_app(pin=None):
 
         if not assessment_id:
             return jsonify({"error": "assessment_id is required"}), 400
-        assessment = db.query_one("SELECT * FROM abacus_assessments WHERE id=?", (assessment_id,))
+        assessment = db.get_assessment(assessment_id)
         if not assessment:
             return jsonify({"error": "Assessment not found"}), 404
 
         if student_id:
-            student = db.query_one("SELECT * FROM students WHERE id=?", (student_id,))
+            student = db.get_student(student_id)
             if not student:
                 return jsonify({"error": "Student not found"}), 404
         elif student_name:
@@ -820,38 +654,11 @@ def create_app(pin=None):
         }
         verification = abacus_engine.verify_configuration(expected, detected)
 
-        os.makedirs(config.CAPTURE_DIR, exist_ok=True)
-        img_name = secrets.token_hex(8) + ".jpg"
-        cv2.imwrite(os.path.join(config.CAPTURE_DIR, img_name), img)
-
-        prev = db.query_one(
-            "SELECT COALESCE(MAX(attempt_number), 0) AS n FROM assessment_attempts "
-            "WHERE student_id=? AND assessment_id=?",
-            (student["id"], assessment_id)
+        img_ref = storage.save_abacus_image(img)
+        attempt_number = db.record_assessment_attempt(
+            student["id"], student["name"], assessment_id, assignment_id,
+            expected, detected, verification, vision["confidence"], img_ref,
         )
-        attempt_number = (prev["n"] if prev else 0) + 1
-
-        rod_map = {r["place"]: ("Correct" if r["correct"] else "Incorrect") for r in verification["rods"]}
-        db.execute(
-            "INSERT INTO assessment_attempts "
-            "(student_id, student_name, assessment_id, assignment_id, expected_configuration, "
-            "detected_configuration, hundreds_status, tens_status, ones_status, overall_status, "
-            "detection_confidence, attempt_number, feedback_json, image) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                student["id"], student["name"], assessment_id, assignment_id,
-                json.dumps(expected), json.dumps(detected),
-                rod_map["hundreds"], rod_map["tens"], rod_map["ones"],
-                verification["overall_status"], vision["confidence"],
-                attempt_number, json.dumps(verification), img_name
-            )
-        )
-
-        if verification["all_correct"] and assignment_id:
-            db.execute(
-                "UPDATE assessment_assignments SET status='completed' WHERE id=?",
-                (assignment_id,)
-            )
 
         return jsonify({
             "status": "VERIFIED",

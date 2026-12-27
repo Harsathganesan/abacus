@@ -3,4 +3,8 @@ werkzeug
 numpy
 opencv-python; sys_platform != 'linux'
 opencv-python-headless; sys_platform == 'linux'
+pymongo
+dnspython
+python-dotenv
+cloudinary
 pytest

@@ -1,7 +1,10 @@
 """Application settings."""
 import os
+from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 TEMPLATE_DIR = os.path.join(FRONTEND_DIR, "templates")
 STATIC_DIR = os.path.join(FRONTEND_DIR, "static")
@@ -10,6 +13,13 @@ DATA_DIR = os.environ.get("DATA_DIR", _DEFAULT_DATA)
 DB_PATH = os.path.join(DATA_DIR, "practice.db")
 CAPTURE_DIR = os.path.join(DATA_DIR, "captures")
 MAX_CONTENT_LENGTH = 8 * 1024 * 1024
+
+MONGO_URI = os.environ.get("MONGO_URI", "").strip()
+MONGO_DB_NAME = os.environ.get("MONGO_DB_NAME", "abacus_db").strip() or "abacus_db"
+
+CLOUDINARY_CLOUD_NAME = os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip()
+CLOUDINARY_API_KEY = os.environ.get("CLOUDINARY_API_KEY", "").strip()
+CLOUDINARY_API_SECRET = os.environ.get("CLOUDINARY_API_SECRET", "").strip()
 
 PLACES = ("hundreds", "tens", "ones")
 # rectified abacus, in pixels

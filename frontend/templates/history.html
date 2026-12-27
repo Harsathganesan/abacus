@@ -38,8 +38,9 @@
       <tr data-status="{{ sub.overall_status }}">
         <td>
           {% if sub.image %}
-          <a href="{{ url_for('uploaded_file', filename=sub.image) }}" target="_blank">
-            <img class="thumb" src="{{ url_for('uploaded_file', filename=sub.image) }}" alt="Abacus photo">
+          {% set img_src = sub.image if sub.image.startswith('http') else url_for('uploaded_file', filename=sub.image) %}
+          <a href="{{ img_src }}" target="_blank">
+            <img class="thumb" src="{{ img_src }}" alt="Abacus photo">
           </a>
           {% else %}-{% endif %}
         </td>

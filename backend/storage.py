@@ -1,0 +1,41 @@
+"""Image storage helper: uploads to Cloudinary when configured, with local fallback."""
+import os
+import secrets
+
+import cv2
+
+import config
+
+
+def save_abacus_image(img):
+    """Save an OpenCV image to Cloudinary (returning secure URL) or local CAPTURE_DIR."""
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+    if not ok:
+        return None
+
+    if config.CLOUDINARY_CLOUD_NAME and config.CLOUDINARY_API_KEY and config.CLOUDINARY_API_SECRET:
+        try:
+            import cloudinary
+            import cloudinary.uploader
+
+            cloudinary.config(
+                cloud_name=config.CLOUDINARY_CLOUD_NAME,
+                api_key=config.CLOUDINARY_API_KEY,
+                api_secret=config.CLOUDINARY_API_SECRET,
+                secure=True,
+            )
+            res = cloudinary.uploader.upload(
+                buf.tobytes(),
+                folder="abacus_submissions",
+                resource_type="image",
+            )
+            if res and res.get("secure_url"):
+                return res["secure_url"]
+        except Exception:
+            pass
+
+    os.makedirs(config.CAPTURE_DIR, exist_ok=True)
+    name = secrets.token_hex(8) + ".jpg"
+    with open(os.path.join(config.CAPTURE_DIR, name), "wb") as f:
+        f.write(buf.tobytes())
+    return name

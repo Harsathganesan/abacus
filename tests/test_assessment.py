@@ -314,10 +314,11 @@ def test_unified_login_auto_sum_assign_all_and_students_module(client):
     assert sp.status_code == 200
     assert "Students Management" in sp.get_data(as_text=True)
 
-    # Logout teacher, then student logs in via /student-login and sees dashboard, solve, profile
+    # Teacher registers Karthik with DOB, logs out, then Karthik logs in with Name + DOB
+    client.post("/api/students", headers=hdrs, json={"name": "Karthik", "dob": "2015-05-10"})
     client.post("/logout", data={"csrf": csrf})
     sc = get_csrf(client, "/")
-    sl = client.post("/student-login", data={"csrf": sc, "student_name": "Karthik"})
+    sl = client.post("/student-login", data={"csrf": sc, "student_name": "Karthik", "dob": "2015-05-10"})
     assert sl.status_code == 302
     assert "/student/dashboard" in sl.headers["Location"]
 
@@ -389,8 +390,10 @@ def test_teacher_register_and_student_dob_login(client):
     assert lin.status_code == 302
     assert "/dashboard" in lin.headers["Location"]
 
-    # Student logs in with username + dob without registration
-    client.post("/logout", data={"csrf": get_csrf(client, "/dashboard")})
+    # Teacher registers Vikram with DOB, then Vikram logs in with username + dob
+    ch = get_csrf(client, "/students")
+    client.post("/api/students", headers={"X-CSRF-Token": ch}, json={"name": "Vikram", "dob": "2015-06-14"})
+    client.post("/logout", data={"csrf": ch})
     c4 = get_csrf(client, "/")
     sl = client.post("/student-login", data={
         "csrf": c4,
@@ -399,6 +402,13 @@ def test_teacher_register_and_student_dob_login(client):
     })
     assert sl.status_code == 302
     assert "/student/dashboard" in sl.headers["Location"]
+
+    # Unregistered student cannot log in
+    client.post("/logout", data={"csrf": get_csrf(client, "/student/dashboard")})
+    c5 = get_csrf(client, "/")
+    bad_sl = client.post("/student-login", data={"csrf": c5, "student_name": "Unknown", "dob": "2015-01-01"})
+    assert bad_sl.status_code == 302
+    assert "/login" in bad_sl.headers["Location"]
 
 
 def test_infinite_digit_sums_supported(client):

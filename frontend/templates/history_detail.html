@@ -51,9 +51,10 @@ if (box) renderAbacusSVG(box, JSON.parse(box.dataset.expected));
     <div><b>Confidence:</b> {{ (sub.detection_confidence * 100) | round(0) | int }}%</div>
   </div>
   {% if sub.image %}
+  {% set img_src = sub.image if sub.image.startswith('http') else url_for('uploaded_file', filename=sub.image) %}
   <div style="margin-top:16px;">
     <h3>Uploaded Abacus Photo</h3>
-    <img src="{{ url_for('uploaded_file', filename=sub.image) }}" alt="Uploaded abacus" style="max-width:100%;border-radius:10px;border:1px solid #ddd;">
+    <img src="{{ img_src }}" alt="Uploaded abacus" style="max-width:100%;border-radius:10px;border:1px solid #ddd;">
   </div>
   {% endif %}
 </div>

@@ -23,30 +23,30 @@
       <button type="button" id="tab-teacher" class="login-tab-btn">Teacher</button>
     </div>
 
-    <!-- Student Login (No registration needed: Username + DOB, supports dummy entry) -->
+    <!-- Student Login (Registered by Teacher: Username + DOB) -->
     <form id="student-login-form" method="post" action="{{ url_for('student_login') }}">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <div class="form-group">
         <label for="login-student-name">Username</label>
-        <input id="login-student-name" name="student_name" type="text" placeholder="Enter your name" maxlength="40">
+        <input id="login-student-name" name="student_name" type="text" placeholder="Enter your name" maxlength="40" required>
       </div>
       <div class="form-group" style="margin-top:10px;">
         <label for="login-student-dob">Date of Birth</label>
-        <input id="login-student-dob" name="dob" type="date">
+        <input id="login-student-dob" name="dob" type="date" required>
       </div>
       <button type="submit" class="login-submit-student">Sign In</button>
     </form>
 
-    <!-- Teacher Login (Username/Email + Password, supports dummy entry) -->
+    <!-- Teacher Login (Username/Email + Password) -->
     <form id="teacher-login-form" method="post" action="{{ url_for('login') }}" class="hidden">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <div class="form-group">
         <label for="teacher-ident">Username or Email</label>
-        <input id="teacher-ident" name="identifier" type="text" placeholder="Username or email">
+        <input id="teacher-ident" name="identifier" type="text" placeholder="Username or email" required>
       </div>
       <div class="form-group" style="margin-top:10px;">
         <label for="teacher-password">Password</label>
-        <input id="teacher-password" name="password" type="password" placeholder="Password">
+        <input id="teacher-password" name="password" type="password" placeholder="Password" required>
       </div>
       <button type="submit" class="login-submit-teacher">Sign In</button>
       <div style="text-align:center;margin-top:14px;font-size:0.9rem;color:#555;">
