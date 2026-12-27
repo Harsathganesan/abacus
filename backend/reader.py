@@ -240,7 +240,9 @@ def _read_13rod_board(board, cal, num_rods=3):
     })
     bar = find_bar(board, rod_cal["bar_range"])
     mask = bead_mask(board, rod_cal)
-    target_xs = all_rod_x[-num_rods:]
+    center_idx = 6  # middle rod (7th of 13) = Ones; higher places go left
+    start_idx = max(0, center_idx - num_rods + 1)
+    target_xs = all_rod_x[start_idx:center_idx + 1]
     places = abacus_engine.place_names_for_digits(num_rods)
     beads = {}
     digits = []

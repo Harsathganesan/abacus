@@ -54,7 +54,11 @@ def soroban_13rod(value):
 
     img = np.full((rh, rw, 3), (255, 255, 255), np.uint8)
     s = f"{value:03d}" if value <= 999 else str(value)
-    digits = [0] * max(0, total_rods - len(s)) + [int(c) for c in s[-total_rods:]]
+    center_idx = total_rods // 2  # rod 6 (middle rod) = Ones; places go left
+    digits = [0] * total_rods
+    start_idx = max(0, center_idx - len(s) + 1)
+    for offset, ch in enumerate(s[-(center_idx + 1):]):
+        digits[start_idx + offset] = int(ch)
 
     for i, digit in enumerate(digits):
         x = frame + int((i + 0.5) * spacing)
@@ -73,9 +77,10 @@ def soroban_13rod(value):
 
     cv2.rectangle(img, (0, 0), (rw - 1, rh - 1), (24, 24, 24), frame * 2 - 1)
     cv2.rectangle(img, (0, bar_top), (rw - 1, bar_bot), (20, 20, 20), -1)
-    for i in range(total_rods - 1, -1, -3):
-        x = frame + int((i + 0.5) * spacing)
-        cv2.circle(img, (x, (bar_top + bar_bot) // 2), 3, (20, 25, 230), -1)
+    for i in range(total_rods):
+        if (i - center_idx) % 3 == 0:
+            x = frame + int((i + 0.5) * spacing)
+            cv2.circle(img, (x, (bar_top + bar_bot) // 2), 4 if i == center_idx else 3, (20, 25, 230), -1)
     return img
 
 

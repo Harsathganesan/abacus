@@ -21,8 +21,9 @@ window.renderAbacusSVG = function renderAbacusSVG(container, config, options = {
   });
   if (!places.length) return;
 
-  const TOTAL_RODS = Math.max(13, places.length);
-  const rodOffset = TOTAL_RODS - places.length;
+  const TOTAL_RODS = Math.max(13, places.length * 2 - 1);
+  const centerIdx = Math.floor(TOTAL_RODS / 2);
+  const rodOffset = centerIdx - (places.length - 1);
 
   const rodSpacing = 58;
   const padX = 22;
@@ -63,10 +64,12 @@ window.renderAbacusSVG = function renderAbacusSVG(container, config, options = {
     svg += `<line x1="${rx}" y1="${frameTop + 5}" x2="${rx}" y2="${frameTop + frameH - 5}" stroke="#e6d3b3" stroke-width="6"/>`;
   }
 
-  // Reckoning bar + red unit dots (standard every 3rd rod from right: Ones, Thousands, ...)
+  // Reckoning bar + red unit dots centered on centerIdx (every 3 rods from center)
   svg += `<rect x="${padX + 4}" y="${barY}" width="${W - padX * 2 - 8}" height="11" fill="${barFill}"/>`;
-  for (let i = TOTAL_RODS - 1; i >= 0; i -= 3) {
-    svg += `<circle cx="${rodXs[i]}" cy="${barY + 5.5}" r="2.8" fill="#e61914"/>`;
+  for (let i = 0; i < TOTAL_RODS; i++) {
+    if ((i - centerIdx) % 3 === 0) {
+      svg += `<circle cx="${rodXs[i]}" cy="${barY + 5.5}" r="${i === centerIdx ? 3.5 : 2.6}" fill="#e61914"/>`;
+    }
   }
 
   // Orange-brown soroban bicone beads
