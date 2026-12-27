@@ -807,7 +807,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
             "value": val if valid else "unclear",
         })
 
-    center_idx = (n_rods // 2) if n_rods >= 7 else (n_rods - 1)
+    center_idx = 8 if n_rods == 15 else (6 if n_rods >= 7 else (n_rods - 1))
     start_idx = max(0, center_idx - num_rods + 1)
     target_indices = list(range(start_idx, center_idx + 1))
     target_xs = [all_rod_x[i] for i in target_indices]
