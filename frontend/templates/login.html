@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="login-split">
+  <!-- Mobile Splash Screen (visible first on mobile; hidden on desktop) -->
+  <div id="mobile-splash" class="mobile-splash">
+    <img src="{{ url_for('static', filename='mobile_splash.jpg') }}" alt="Camera-Based Abacus Reading and Practice Assessment" class="splash-img">
+    <button type="button" id="get-started-btn" class="get-started-btn">Get Started</button>
+  </div>
+
+  <!-- Login Card (visible immediately on desktop; shown after Get Started on mobile) -->
+  <div id="login-card-wrap" class="login-card mobile-hidden-init">
+    <div style="margin-bottom:18px;">
+      <h2 style="margin:0;color:#0f172a;font-size:1.45rem;font-weight:700;">Welcome Back</h2>
+      <p style="color:#64748b;margin:5px 0 0;font-size:0.92rem;">Sign in to Camera-Based Abacus Assessment</p>
+    </div>
+
+    {% for message in get_flashed_messages() %}
+      <p class="notice" style="margin:0 0 12px;padding:9px 12px;font-size:0.9rem;">{{ message }}</p>
+    {% endfor %}
+
+    <div class="login-tabs">
+      <button type="button" id="tab-student" class="login-tab-btn active">Student</button>
+      <button type="button" id="tab-teacher" class="login-tab-btn">Teacher</button>
+    </div>
+
+    <!-- Student Login (No registration needed: Username + DOB, supports dummy entry) -->
+    <form id="student-login-form" method="post" action="{{ url_for('student_login') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="login-student-name">Username</label>
+        <input id="login-student-name" name="student_name" type="text" placeholder="Enter your name" maxlength="40">
+      </div>
+      <div class="form-group" style="margin-top:10px;">
+        <label for="login-student-dob">Date of Birth</label>
+        <input id="login-student-dob" name="dob" type="date">
+      </div>
+      <button type="submit" class="login-submit-student">Sign In</button>
+    </form>
+
+    <!-- Teacher Login (Username/Email + Password, supports dummy entry) -->
+    <form id="teacher-login-form" method="post" action="{{ url_for('login') }}" class="hidden">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="teacher-ident">Username or Email</label>
+        <input id="teacher-ident" name="identifier" type="text" placeholder="Username or email">
+      </div>
+      <div class="form-group" style="margin-top:10px;">
+        <label for="teacher-password">Password</label>
+        <input id="teacher-password" name="password" type="password" placeholder="Password">
+      </div>
+      <button type="submit" class="login-submit-teacher">Sign In</button>
+      <div style="text-align:center;margin-top:14px;font-size:0.9rem;color:#555;">
+        New teacher? <button type="button" id="show-register-btn" class="auth-link">Create an Account</button>
+      </div>
+    </form>
+
+    <!-- Teacher Register (Username, Email, Password) -->
+    <form id="teacher-register-form" method="post" action="{{ url_for('teacher_register') }}" class="hidden">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="reg-username">Username</label>
+        <input id="reg-username" name="username" type="text" placeholder="Choose a username" maxlength="40" required>
+      </div>
+      <div class="form-group" style="margin-top:8px;">
+        <label for="reg-email">Email</label>
+        <input id="reg-email" name="email" type="email" placeholder="teacher@example.com" required>
+      </div>
+      <div class="form-group" style="margin-top:8px;">
+        <label for="reg-password">Password</label>
+        <input id="reg-password" name="password" type="password" minlength="4" placeholder="Create password (min 4 chars)" required>
+      </div>
+      <button type="submit" class="login-submit-teacher">Create Account</button>
+      <div style="text-align:center;margin-top:14px;font-size:0.9rem;color:#555;">
+        Already have an account? <button type="button" id="show-login-btn" class="auth-link">Sign In</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+const mobileSplash = document.getElementById('mobile-splash');
+const loginCardWrap = document.getElementById('login-card-wrap');
+const getStartedBtn = document.getElementById('get-started-btn');
+if (getStartedBtn) {
+  getStartedBtn.addEventListener('click', () => {
+    mobileSplash.classList.add('splash-done');
+    loginCardWrap.classList.remove('mobile-hidden-init');
+  });
+}
+
+const tabStudent = document.getElementById('tab-student');
+const tabTeacher = document.getElementById('tab-teacher');
+const formStudent = document.getElementById('student-login-form');
+const formTeacher = document.getElementById('teacher-login-form');
+const formRegister = document.getElementById('teacher-register-form');
+
+tabStudent.addEventListener('click', () => {
+  tabStudent.classList.add('active');
+  tabTeacher.classList.remove('active');
+  formStudent.classList.remove('hidden');
+  formTeacher.classList.add('hidden');
+  formRegister.classList.add('hidden');
+});
+
+tabTeacher.addEventListener('click', () => {
+  tabTeacher.classList.add('active');
+  tabStudent.classList.remove('active');
+  formTeacher.classList.remove('hidden');
+  formStudent.classList.add('hidden');
+  formRegister.classList.add('hidden');
+});
+
+document.getElementById('show-register-btn').addEventListener('click', () => {
+  formTeacher.classList.add('hidden');
+  formRegister.classList.remove('hidden');
+});
+
+document.getElementById('show-login-btn').addEventListener('click', () => {
+  formRegister.classList.add('hidden');
+  formTeacher.classList.remove('hidden');
+});
+</script>
+{% endblock %}

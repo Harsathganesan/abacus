@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1 class="dash-title" style="margin:0;color:#8e0000;">Welcome, {{ student.name }}!</h1>
+</div>
+
+<div class="student-stats-grid" style="margin-bottom:20px;">
+  <div class="stat-box card student-stat-compact">
+    <div class="stat-num">{{ stats.total_assigned or 0 }}</div>
+    <div class="stat-label">Total Assigned Sums</div>
+  </div>
+  <div class="stat-box card good student-stat-compact">
+    <div class="stat-num" style="color:#1b5e20;">{{ stats.correct_count or 0 }}</div>
+    <div class="stat-label">Correct</div>
+  </div>
+  <div class="stat-box card bad student-stat-compact">
+    <div class="stat-num" style="color:#c62828;">{{ stats.wrong_count or 0 }}</div>
+    <div class="stat-label">Wrong</div>
+  </div>
+</div>
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <h2 style="margin:0;">Recently Assigned Sums</h2>
+    <a href="{{ url_for('my_assessments_page') }}"><button type="button" class="primary">View More</button></a>
+  </div>
+
+  <table class="desktop-only-table" style="margin-top:12px;">
+    <tr>
+      <th>Date</th>
+      <th>Question</th>
+      <th>Status</th>
+      <th>Action</th>
+    </tr>
+    {% for item in assigned[:5] %}
+    <tr>
+      <td>{{ item.created_at.split(' ')[0] if item.created_at else '-' }}</td>
+      <td><strong>{{ item.question_text[:35] }}{{ '...' if item.question_text|length > 35 else '' }}</strong></td>
+      <td><span class="badge badge-{{ 'ok' if item.assignment_status == 'completed' else 'medium' }}">{{ 'Completed' if
+          item.assignment_status == 'completed' else 'Pending' }}</span></td>
+      <td><a href="{{ url_for('student_solve_page', assessment_id=item.assessment_id) }}"><button type="button"
+            class="primary">Solve</button></a></td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="4">No sums assigned by your teacher yet.</td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  <div class="mobile-only-cards">
+    {% for item in assigned[:5] %}
+    <a class="m-card" href="{{ url_for('student_solve_page', assessment_id=item.assessment_id) }}" style="text-decoration:none;color:inherit;display:block;">
+      <div class="m-card-top">
+        <strong style="color:#8e0000;">{{ item.question_text[:24] }}{{ '...' if item.question_text|length > 24 else '' }}</strong>
+        <span class="badge badge-{{ 'ok' if item.assignment_status == 'completed' else 'medium' }}">{{ 'Completed' if item.assignment_status == 'completed' else 'Pending' }}</span>
+      </div>
+      <div class="m-card-meta" style="justify-content:space-between;">
+        <span>{{ item.created_at.split(' ')[0] if item.created_at else '-' }}</span>
+        <span style="color:#e61914;font-weight:600;">Solve &rarr;</span>
+      </div>
+    </a>
+    {% else %}
+    <p>No sums assigned by your teacher yet.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

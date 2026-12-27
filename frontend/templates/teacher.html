@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<form class="card" method="post">
+  <h2>New exercise</h2>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input name="text" placeholder="23 + 14" maxlength="40" required>
+  <button>Add exercise</button>
+</form>
+<section class="card">
+  <h2>Columns needing practice</h2>
+  <table>
+    <tr><th>Learner</th><th>Attempts</th><th>Fully correct</th>{% for p in places %}<th>{{ p|title }} wrong</th>{% endfor %}</tr>
+    {% for r in progress %}
+    <tr><td>{{ r.learner }}</td><td>{{ r.attempts }}</td><td>{{ r.complete }}</td>
+      {% for p in places %}{% set n = r[p ~ '_wrong'] %}<td class="{{ 'bad' if n else '' }}">{{ n }}</td>{% endfor %}</tr>
+    {% else %}<tr><td colspan="6">No attempts yet.</td></tr>{% endfor %}
+  </table>
+</section>
+<section class="card">
+  <h2>Completed exercises</h2>
+  <table>
+    <tr><th>Date (UTC)</th><th>Learner</th><th>Exercise</th><th>Expected</th><th>Read</th></tr>
+    {% for a in history %}
+    <tr><td>{{ a.created_at }}</td><td>{{ a.learner }}</td><td>{{ a.text }}</td><td>{{ a.answer }}</td>
+      <td class="{{ '' if a.reading == a.answer else 'bad' }}">{{ a.reading }}</td></tr>
+    {% else %}<tr><td colspan="5">Nothing recorded.</td></tr>{% endfor %}
+  </table>
+</section>
+<form method="post" action="{{ url_for('logout') }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="plain">Sign out</button>
+</form>
+{% endblock %}

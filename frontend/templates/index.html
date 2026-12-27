@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<section>
+  <h2>Choose an exercise</h2>
+  {% for r in rows %}<a class="tile" href="{{ url_for('practice', exercise_id=r.id) }}">{{ r.text }}</a>
+  {% else %}<p>No exercise yet. The teacher can add one.</p>{% endfor %}
+</section>
+{% endblock %}

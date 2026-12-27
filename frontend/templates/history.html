@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1 style="margin:0 0 12px;color:#8e0000;">History</h1>
+  <div class="tab-bar">
+    <button type="button" id="btn-assigned" class="tab-btn active">Assigned Sums</button>
+    <button type="button" id="btn-submissions" class="tab-btn">Submissions</button>
+  </div>
+
+  <div id="panel-assigned">
+    <div id="assigned-list">Loading assigned sums...</div>
+  </div>
+
+  <div id="panel-submissions" class="hidden">
+    <div class="form-row" style="margin-bottom:10px;">
+      <div class="form-group" style="max-width:220px;">
+        <label for="filter-sub-status">Filter by Result</label>
+        <select id="filter-sub-status">
+          <option value="ALL">All Submissions</option>
+          <option value="CORRECT">Correct Only</option>
+          <option value="WRONG">Wrong Only</option>
+        </select>
+      </div>
+    </div>
+
+    <table id="history-submissions-table" class="desktop-only-table">
+      <tr>
+        <th>Photo</th>
+        <th>Student</th>
+        <th>Question (Answer)</th>
+        <th>Attempt</th>
+        <th>Result</th>
+        <th>H / T / O</th>
+        <th>Confidence</th>
+        <th>Date</th>
+      </tr>
+      {% for sub in submissions %}
+      <tr data-status="{{ sub.overall_status }}">
+        <td>
+          {% if sub.image %}
+          <a href="{{ url_for('uploaded_file', filename=sub.image) }}" target="_blank">
+            <img class="thumb" src="{{ url_for('uploaded_file', filename=sub.image) }}" alt="Abacus photo">
+          </a>
+          {% else %}-{% endif %}
+        </td>
+        <td><strong>{{ sub.student_name }}</strong></td>
+        <td><a href="{{ url_for('history_submission_detail', attempt_id=sub.id) }}" style="color:#8e0000;font-weight:600;">{{ sub.question_text }}</a> (<b>{{ sub.answer }}</b>)</td>
+        <td>#{{ sub.attempt_number }}</td>
+        <td><span class="badge badge-{{ 'ok' if sub.overall_status == 'CORRECT' else 'wrong' }}">{{ sub.overall_status }}</span></td>
+        <td>{{ sub.hundreds_status }} / {{ sub.tens_status }} / {{ sub.ones_status }}</td>
+        <td>{{ (sub.detection_confidence * 100) | round(0) | int }}%</td>
+        <td>{{ sub.created_at.split(' ')[0] if sub.created_at else '-' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8">No student submissions yet.</td></tr>
+      {% endfor %}
+    </table>
+
+    <div id="history-submissions-cards" class="mobile-only-cards">
+      {% for sub in submissions %}
+      <a href="{{ url_for('history_submission_detail', attempt_id=sub.id) }}" class="m-card" data-status="{{ sub.overall_status }}" style="text-decoration:none;color:inherit;display:block;">
+        <div class="m-card-top">
+          <strong>{{ sub.student_name }}</strong>
+          <span class="badge badge-{{ 'ok' if sub.overall_status == 'CORRECT' else 'wrong' }}">{{ sub.overall_status }}</span>
+        </div>
+        <div class="m-card-meta">
+          <span>{{ sub.created_at.split(' ')[0] if sub.created_at else '-' }}</span>
+          <span>&middot; {{ sub.question_text[:22] }}{{ '...' if sub.question_text|length > 22 else '' }}</span>
+        </div>
+      </a>
+      {% else %}
+      <p>No student submissions yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<script>
+const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+
+const btnAssigned = document.getElementById('btn-assigned');
+const btnSubmissions = document.getElementById('btn-submissions');
+const panelAssigned = document.getElementById('panel-assigned');
+const panelSubmissions = document.getElementById('panel-submissions');
+
+btnAssigned.addEventListener('click', () => {
+  btnAssigned.classList.add('active');
+  btnSubmissions.classList.remove('active');
+  panelAssigned.classList.remove('hidden');
+  panelSubmissions.classList.add('hidden');
+});
+
+btnSubmissions.addEventListener('click', () => {
+  btnSubmissions.classList.add('active');
+  btnAssigned.classList.remove('active');
+  panelSubmissions.classList.remove('hidden');
+  panelAssigned.classList.add('hidden');
+});
+
+document.getElementById('filter-sub-status').addEventListener('change', (e) => {
+  const val = e.target.value;
+  document.querySelectorAll('#history-submissions-table tr[data-status]').forEach(row => {
+    row.style.display = (val === 'ALL' || row.dataset.status === val) ? '' : 'none';
+  });
+  document.querySelectorAll('#history-submissions-cards .m-card').forEach(card => {
+    card.style.display = (val === 'ALL' || card.dataset.status === val) ? 'block' : 'none';
+  });
+});
+
+async function deleteAssessment(id) {
+  await fetch(`/api/assessments/${id}`, { method: 'DELETE', headers });
+  loadAssigned();
+}
+
+async function loadAssigned() {
+  const res = await fetch('/api/assessments');
+  const data = await res.json();
+  const list = document.getElementById('assigned-list');
+  const items = data.assessments || [];
+  if (!items.length) {
+    list.innerHTML = '<p>No assigned sums yet.</p>';
+    return;
+  }
+  list.innerHTML = `<table class="desktop-only-table">
+    <tr>
+      <th>Date</th>
+      <th>Question</th>
+      <th>Answer</th>
+      <th>Assigned To</th>
+      <th>Action</th>
+    </tr>
+    ${items.map(a => {
+      const dateOnly = (a.created_at || '').split(' ')[0] || '-';
+      const q = a.question_text || '';
+      const shortQ = q.length > 26 ? q.slice(0, 26) + '...' : q;
+      const count = a.assignments.length;
+      const assignedSummary = count === 0
+        ? '<span style="color:#777;">Not assigned</span>'
+        : `<span class="badge badge-medium">${count} ${count === 1 ? 'Student' : 'Students'}</span>`;
+      return `<tr>
+        <td>${dateOnly}</td>
+        <td>
+          <a href="/history/sum/${a.id}" style="color:#8e0000;font-weight:600;text-decoration:underline;" title="Click to view full details">
+            ${shortQ}
+          </a>
+        </td>
+        <td><b style="color:#b71c1c;">${a.answer}</b></td>
+        <td>${assignedSummary}</td>
+        <td><button type="button" class="danger" onclick="deleteAssessment(${a.id})">Delete</button></td>
+      </tr>`;
+    }).join('')}
+  </table>
+  <div class="mobile-only-cards">
+    ${items.map(a => {
+      const dateOnly = (a.created_at || '').split(' ')[0] || '-';
+      const q = a.question_text || '';
+      const shortQ = q.length > 22 ? q.slice(0, 22) + '...' : q;
+      const count = a.assignments.length;
+      return `<div class="m-card" onclick="window.location='/history/sum/${a.id}'">
+        <div class="m-card-top">
+          <strong style="color:#8e0000;">${shortQ}</strong>
+          <b style="color:#e61914;">Ans: ${a.answer}</b>
+        </div>
+        <div class="m-card-meta" style="justify-content:space-between;">
+          <span>${dateOnly} &middot; ${count} ${count === 1 ? 'Student' : 'Students'}</span>
+          <button type="button" class="danger" style="padding:5px 10px;font-size:0.82rem;" onclick="event.stopPropagation(); deleteAssessment(${a.id})">Delete</button>
+        </div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+loadAssigned();
+</script>
+{% endblock %}

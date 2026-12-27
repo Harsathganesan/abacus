@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1 class="dash-title" style="margin:0;color:#111827;">Teacher Dashboard</h1>
+</div>
+
+<div class="grid-2-cards" style="margin-bottom:18px;">
+  <div class="stat-box card">
+    <div class="stat-num">{{ summary.totals.total_assigned or 0 }}</div>
+    <div>Total Assigned</div>
+  </div>
+  <div class="stat-box card">
+    <div class="stat-num">{{ summary.totals.completed_assigned or 0 }}</div>
+    <div>Completed Assessments</div>
+  </div>
+  <div class="stat-box card good">
+    <div class="stat-num" style="color:#1b5e20;">{{ summary.totals.correct_attempts or 0 }}</div>
+    <div>Correct Attempts</div>
+  </div>
+  <div class="stat-box card bad">
+    <div class="stat-num" style="color:#e61914;">{{ summary.totals.incorrect_attempts or 0 }}</div>
+    <div>Incorrect Attempts</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;">Recent Submissions</h2>
+  <table class="submissions-responsive">
+    <tr>
+      <th>Date</th>
+      <th>Student</th>
+      <th class="hide-mobile">Question (Answer)</th>
+      <th class="hide-mobile">Attempt</th>
+      <th class="hide-mobile">Status</th>
+      <th class="hide-mobile">H / T / O</th>
+      <th class="hide-mobile">Confidence</th>
+    </tr>
+    {% for sub in summary.recent_submissions %}
+    <tr class="sub-row"
+        data-date="{{ sub.created_at.split(' ')[0] if sub.created_at else '-' }}"
+        data-student="{{ sub.student_name }}"
+        data-question="{{ sub.question_text }}"
+        data-answer="{{ sub.answer }}"
+        data-attempt="#{{ sub.attempt_number }}"
+        data-status="{{ sub.overall_status }}"
+        data-hto="{{ sub.hundreds_status }} / {{ sub.tens_status }} / {{ sub.ones_status }}"
+        data-conf="{{ (sub.detection_confidence * 100) | round(0) | int }}%"
+        style="cursor:pointer;">
+      <td>{{ sub.created_at.split(' ')[0] if sub.created_at else '-' }}</td>
+      <td><strong>{{ sub.student_name }}</strong></td>
+      <td class="hide-mobile">{{ sub.question_text }} ({{ sub.answer }})</td>
+      <td class="hide-mobile">#{{ sub.attempt_number }}</td>
+      <td class="hide-mobile"><span class="badge badge-{{ 'ok' if sub.overall_status == 'CORRECT' else 'wrong' }}">{{ sub.overall_status }}</span></td>
+      <td class="hide-mobile">{{ sub.hundreds_status }} / {{ sub.tens_status }} / {{ sub.ones_status }}</td>
+      <td class="hide-mobile">{{ (sub.detection_confidence * 100) | round(0) | int }}%</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7">No attempts recorded yet.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<!-- Submission Details Modal (tap any row to view full details) -->
+<div id="sub-modal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.48);display:flex;align-items:center;justify-content:center;z-index:200;padding:16px;">
+  <div class="card" style="max-width:440px;width:100%;margin:0;">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h2 style="margin:0;color:#e61914;">Submission Details</h2>
+      <button type="button" id="close-sub-modal" class="plain" style="padding:5px 12px;">&times;</button>
+    </div>
+    <div style="margin-top:12px;line-height:1.7;">
+      <div><b>Date:</b> <span id="m-date"></span></div>
+      <div><b>Student:</b> <span id="m-student"></span></div>
+      <div><b>Question:</b> <span id="m-question"></span> (Ans: <b id="m-answer"></b>)</div>
+      <div><b>Attempt:</b> <span id="m-attempt"></span></div>
+      <div><b>Status:</b> <span id="m-status" class="badge"></span></div>
+      <div><b>H / T / O:</b> <span id="m-hto"></span></div>
+      <div><b>Confidence:</b> <span id="m-conf"></span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const subModal = document.getElementById('sub-modal');
+document.querySelectorAll('.sub-row').forEach(row => {
+  row.addEventListener('click', () => {
+    document.getElementById('m-date').textContent = row.dataset.date;
+    document.getElementById('m-student').textContent = row.dataset.student;
+    document.getElementById('m-question').textContent = row.dataset.question;
+    document.getElementById('m-answer').textContent = row.dataset.answer;
+    document.getElementById('m-attempt').textContent = row.dataset.attempt;
+    const st = document.getElementById('m-status');
+    st.textContent = row.dataset.status;
+    st.className = 'badge badge-' + (row.dataset.status === 'CORRECT' ? 'ok' : 'wrong');
+    document.getElementById('m-hto').textContent = row.dataset.hto;
+    document.getElementById('m-conf').textContent = row.dataset.conf;
+    subModal.classList.remove('hidden');
+  });
+});
+document.getElementById('close-sub-modal').addEventListener('click', () => subModal.classList.add('hidden'));
+subModal.addEventListener('click', (e) => { if (e.target === subModal) subModal.classList.add('hidden'); });
+</script>
+{% endblock %}

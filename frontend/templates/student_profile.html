@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1 style="margin:0;color:#8e0000;">Student Profile</h1>
+  <div style="margin-top:16px;line-height:1.9;">
+    <p style="margin:4px 0;"><b>Name:</b> {{ student.name }}</p>
+    <p style="margin:4px 0;"><b>Class:</b> {{ student.class_name or 'Class 1A' }}</p>
+    <p style="margin:4px 0;"><b>Joined:</b> {{ student.created_at.split(' ')[0] if student.created_at else '-' }}</p>
+  </div>
+</div>
+{% endblock %}

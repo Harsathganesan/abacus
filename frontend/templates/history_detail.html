@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <h1 style="margin:0;color:#e61914;">
+      {{ 'Sum Details' if mode == 'sum' else 'Submission Details' }}
+    </h1>
+    <a href="{{ url_for('history_page') }}"><button type="button" class="plain">Back to History</button></a>
+  </div>
+</div>
+
+{% if mode == 'sum' %}
+<div class="card">
+  <div style="line-height:1.8;word-break:break-word;overflow-wrap:anywhere;">
+    <div><b>Date:</b> {{ assessment.created_at.split(' ')[0] if assessment.created_at else '-' }}</div>
+    <div><b>Full Question:</b> {{ assessment.question_text }}</div>
+    <div><b>Total Answer:</b> <b style="color:#e61914;font-size:1.2rem;">{{ assessment.answer }}</b></div>
+    <div><b>Assigned To:</b> <span class="badge badge-medium">{{ assign_count }} {{ 'Student' if assign_count == 1 else 'Students' }}</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;">Expected Abacus Beads</h2>
+  <div class="grid-2" style="align-items:start;">
+    <div id="detail-abacus-svg" data-expected='{{ expected | tojson }}'></div>
+    <div class="columns">
+      {% for place, rod in expected.items() %}
+      <div class="column">
+        <strong>{{ place.replace('_', ' ').upper() }}</strong>
+        <div class="digit">{{ rod.digit }}</div>
+        <div>Upper: <b>{{ rod.upper }}</b> &middot; Lower: <b>{{ rod.lower }}</b></div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='abacus_svg.js') }}"></script>
+<script>
+const box = document.getElementById('detail-abacus-svg');
+if (box) renderAbacusSVG(box, JSON.parse(box.dataset.expected));
+</script>
+{% else %}
+<div class="card">
+  <div style="line-height:1.8;word-break:break-word;overflow-wrap:anywhere;">
+    <div><b>Date:</b> {{ sub.created_at.split(' ')[0] if sub.created_at else '-' }}</div>
+    <div><b>Student:</b> {{ sub.student_name }}</div>
+    <div><b>Question:</b> {{ sub.question_text }} (Answer: <b>{{ sub.answer }}</b>)</div>
+    <div><b>Attempt:</b> #{{ sub.attempt_number }}</div>
+    <div><b>Result:</b> <span class="badge badge-{{ 'ok' if sub.overall_status == 'CORRECT' else 'wrong' }}">{{ sub.overall_status }}</span></div>
+    <div><b>H / T / O:</b> {{ sub.hundreds_status }} / {{ sub.tens_status }} / {{ sub.ones_status }}</div>
+    <div><b>Confidence:</b> {{ (sub.detection_confidence * 100) | round(0) | int }}%</div>
+  </div>
+  {% if sub.image %}
+  <div style="margin-top:16px;">
+    <h3>Uploaded Abacus Photo</h3>
+    <img src="{{ url_for('uploaded_file', filename=sub.image) }}" alt="Uploaded abacus" style="max-width:100%;border-radius:10px;border:1px solid #ddd;">
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+

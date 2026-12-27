@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <div>
+      <span style="font-size:0.88rem;color:#666;">Question</span>
+      <h1 style="margin:2px 0 0;color:#8e0000;">{{ assessment.question_text }}</h1>
+    </div>
+    <a href="{{ url_for('my_assessments_page') }}"><button type="button" class="plain">Back to Assessments</button></a>
+  </div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;">Your Solution</h2>
+  <div class="form-row">
+    <div class="form-group" style="max-width:220px;">
+      <label for="student-answer">Enter Your Answer</label>
+      <input id="student-answer" type="number" min="0" placeholder="Type your answer">
+    </div>
+
+    <div class="form-group" style="flex:2;min-width:260px;">
+      <label for="upload-photo">Upload Abacus Beads Image</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input type="file" id="upload-photo" accept="image/*">
+        <input type="file" id="native-cam-input" accept="image/*" capture="environment" class="hidden">
+        <button type="button" id="open-cam-btn" class="primary">Open Camera</button>
+      </div>
+    </div>
+
+    <div>
+      <button type="button" id="submit-solve-btn" class="success large">Upload &amp; Verify</button>
+    </div>
+  </div>
+
+  <p id="solve-error" class="notice hidden" style="margin-top:10px;"></p>
+
+  <!-- Camera Capture Area (opens when clicking Open Camera) -->
+  <div id="camera-panel" class="hidden" style="margin-top:16px;padding-top:14px;border-top:1px solid #ece3e3;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <h3 style="margin:0;">Capture Your Physical Abacus</h3>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="switch-cam-btn" class="plain">Switch Front/Rear</button>
+        <button type="button" id="capture-btn" class="success large" disabled>Capture &amp; Upload</button>
+        <button type="button" id="close-cam-btn" class="plain">Close</button>
+      </div>
+    </div>
+    <video id="student-video" autoplay playsinline muted style="margin-top:10px;"></video>
+    <p id="cam-status" style="color:#555;margin-top:6px;">Starting camera...</p>
+  </div>
+</div>
+
+<!-- Verification Result -->
+<div id="result-card" class="card hidden">
+  <div id="result-banner" class="big"></div>
+  <div id="result-details" style="margin-top:14px;"></div>
+  <div class="grid-2" style="margin-top:14px;">
+    <div>
+      <h4>Expected</h4>
+      <div id="result-expected-svg"></div>
+    </div>
+    <div>
+      <h4>Detected on Your Abacus</h4>
+      <div id="result-detected-svg"></div>
+    </div>
+  </div>
+</div>
+
+{% if attempts %}
+<div class="card">
+  <h3 style="margin-top:0;">Previous Attempts</h3>
+  <table>
+    <tr><th>Attempt</th><th>Result</th><th>Hundreds</th><th>Tens</th><th>Ones</th><th>Date</th></tr>
+    {% for at in attempts %}
+    <tr>
+      <td>#{{ at.attempt_number }}</td>
+      <td><span class="badge badge-{{ 'ok' if at.overall_status == 'CORRECT' else 'wrong' }}">{{ at.overall_status }}</span></td>
+      <td>{{ at.hundreds_status }}</td>
+      <td>{{ at.tens_status }}</td>
+      <td>{{ at.ones_status }}</td>
+      <td>{{ at.created_at.split(' ')[0] if at.created_at else '-' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<div id="solve-context"
+     data-assessment-id="{{ assessment.id }}"
+     data-assignment-id="{{ assignment_id or '' }}"
+     data-student-id="{{ student_id }}"></div>
+<script src="{{ url_for('static', filename='abacus_svg.js') }}"></script>
+<script>
+const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const ctx = document.getElementById('solve-context').dataset;
+const assessmentId = ctx.assessmentId;
+const assignmentId = ctx.assignmentId || null;
+const studentId = ctx.studentId;
+
+let mediaStream = null;
+let facingMode = 'environment';
+const video = document.getElementById('student-video');
+const captureBtn = document.getElementById('capture-btn');
+const camPanel = document.getElementById('camera-panel');
+const camStatus = document.getElementById('cam-status');
+const errEl = document.getElementById('solve-error');
+
+function showErr(msg) {
+  if (!msg) { errEl.classList.add('hidden'); errEl.textContent = ''; return; }
+  errEl.textContent = msg;
+  errEl.classList.remove('hidden');
+}
+
+async function startCamera() {
+  showErr('');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById('native-cam-input').click();
+    return;
+  }
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  camPanel.classList.remove('hidden');
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 520 }, facingMode: { ideal: facingMode } }
+    });
+    video.srcObject = mediaStream;
+    video.onloadeddata = () => {
+      captureBtn.disabled = false;
+      camStatus.textContent = 'Hold your physical abacus steady in the frame, then click Capture & Upload.';
+    };
+  } catch (_) {
+    camPanel.classList.add('hidden');
+    document.getElementById('native-cam-input').click();
+  }
+}
+
+document.getElementById('native-cam-input').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (file) submitBlob(file);
+});
+
+function stopCamera() {
+  if (mediaStream) {
+    mediaStream.getTracks().forEach(t => t.stop());
+    mediaStream = null;
+  }
+  captureBtn.disabled = true;
+  camPanel.classList.add('hidden');
+}
+
+document.getElementById('open-cam-btn').addEventListener('click', startCamera);
+document.getElementById('close-cam-btn').addEventListener('click', stopCamera);
+document.getElementById('switch-cam-btn').addEventListener('click', () => {
+  facingMode = facingMode === 'environment' ? 'user' : 'environment';
+  startCamera();
+});
+
+captureBtn.addEventListener('click', () => {
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth;
+  c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  c.toBlob(blob => {
+    stopCamera();
+    submitBlob(blob);
+  }, 'image/jpeg', 0.92);
+});
+
+document.getElementById('submit-solve-btn').addEventListener('click', () => {
+  showErr('');
+  const file = document.getElementById('upload-photo').files[0];
+  if (!file) {
+    showErr('Please upload an abacus image or click Open Camera to capture one.');
+    return;
+  }
+  submitBlob(file);
+});
+
+async function submitBlob(blob) {
+  showErr('');
+  const fd = new FormData();
+  fd.append('assessment_id', assessmentId);
+  if (assignmentId) fd.append('assignment_id', assignmentId);
+  fd.append('student_id', studentId);
+  fd.append('photo', blob, 'abacus.jpg');
+
+  const res = await fetch('/api/verify', {
+    method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+  });
+  const data = await res.json();
+  showResult(data);
+}
+
+function showResult(data) {
+  const card = document.getElementById('result-card');
+  const banner = document.getElementById('result-banner');
+  const details = document.getElementById('result-details');
+  card.classList.remove('hidden');
+
+  if (data.status === 'UNCLEAR') {
+    banner.className = 'big unclear';
+    banner.innerHTML = `<strong>${data.message}</strong>${data.reason ? `<div style="font-size:0.95rem;margin-top:6px;">${data.reason}</div>` : ''}`;
+    details.innerHTML = '';
+    document.getElementById('result-expected-svg').innerHTML = '';
+    document.getElementById('result-detected-svg').innerHTML = '';
+    return;
+  }
+
+  const v = data.verification;
+  const errorRods = v.rods.filter(r => !r.correct).map(r => r.place);
+  banner.className = `big ${v.all_correct ? 'good' : 'bad'}`;
+  banner.innerHTML = `<strong>${v.headline}</strong> ${v.summary}
+    <div style="font-size:0.95rem;margin-top:6px;">Score: <b>${v.score}%</b> | Attempt: <b>#${data.attempt_number}</b> | Confidence: <b>${Math.round(data.detection_confidence * 100)}%</b></div>`;
+
+  details.innerHTML = `<div class="columns">
+    ${v.rods.map(r => `<div class="column ${r.correct ? 'good' : 'bad'}">
+      <strong>${r.place.toUpperCase()}: ${r.correct ? 'Correct' : 'Incorrect'}</strong>
+      <div>Expected: ${r.expected.upper} upper, ${r.expected.lower} lower</div>
+      <div>Detected: ${r.detected.upper} upper, ${r.detected.lower} lower</div>
+      ${r.correct ? '' : `<div style="margin-top:6px;font-weight:600;">${r.message}</div>`}
+    </div>`).join('')}
+  </div>`;
+
+  renderAbacusSVG(document.getElementById('result-expected-svg'), data.expected, { allCorrect: v.all_correct });
+  renderAbacusSVG(document.getElementById('result-detected-svg'), data.detected, { errorRods, allCorrect: v.all_correct });
+  card.scrollIntoView({ behavior: 'smooth' });
+}
+</script>
+{% endblock %}
+

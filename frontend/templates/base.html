@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera-Based Abacus Reading &amp; Practice Assessment</title>
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='21') }}">
+</head>
+<body class="{{ 'has-sidebar' if (session.get('teacher') or session.get('student_id')) else 'auth-body' }}">
+  {% if session.get('teacher') or session.get('student_id') %}
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div>
+          <div class="brand-title">Abacus Studio</div>
+          <div class="brand-role">
+            {% if session.get('teacher') %}Teacher Studio{% else %}Student: {{ session.get('student_name', 'Learner') }}{% endif %}
+          </div>
+        </div>
+        <button type="button" class="sidebar-close" id="sidebar-close" aria-label="Close menu">&times;</button>
+      </div>
+
+      <nav class="sidebar-nav">
+        {% if session.get('teacher') %}
+          <a href="{{ url_for('dashboard_page') }}" class="side-link {{ 'active' if request.path == '/dashboard' else '' }}">Dashboard</a>
+          <a href="{{ url_for('assessments_page') }}" class="side-link {{ 'active' if request.path == '/assessments' else '' }}">Assign Sum</a>
+          <a href="{{ url_for('checking_page') }}" class="side-link {{ 'active' if request.path == '/checking' else '' }}">Checking Answers</a>
+          <a href="{{ url_for('students_page') }}" class="side-link {{ 'active' if request.path == '/students' else '' }}">Students</a>
+          <a href="{{ url_for('history_page') }}" class="side-link {{ 'active' if request.path == '/history' else '' }}">History</a>
+        {% else %}
+          <a href="{{ url_for('student_dashboard_page') }}" class="side-link {{ 'active' if request.path == '/student/dashboard' else '' }}">Dashboard</a>
+          <a href="{{ url_for('my_assessments_page') }}" class="side-link {{ 'active' if request.path.startswith('/my-assessments') or request.path.startswith('/student/solve') else '' }}">Assessments</a>
+          <a href="{{ url_for('student_profile_page') }}" class="side-link {{ 'active' if request.path == '/student/profile' else '' }}">Profile</a>
+        {% endif %}
+      </nav>
+
+      <div class="sidebar-footer">
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button type="submit" class="signout-btn">Logout</button>
+        </form>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Toggle menu">&#9776;</button>
+        <div class="topbar-title">Camera-Based Abacus Reading &amp; Practice Assessment</div>
+        <div class="topbar-right">
+          <div class="topbar-badge">{{ 'Teacher' if session.get('teacher') else session.get('student_name', 'Student') }}</div>
+          <form method="post" action="{{ url_for('logout') }}" class="topbar-logout-form" style="margin:0;">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <button type="submit" class="topbar-logout">Logout</button>
+          </form>
+        </div>
+      </header>
+      <main class="main-content">
+        {% for message in get_flashed_messages() %}<p class="notice">{{ message }}</p>{% endfor %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  <script>
+    const toggle = document.getElementById('menu-toggle');
+    const closeBtn = document.getElementById('sidebar-close');
+    const sidebar = document.getElementById('sidebar');
+    if (toggle && sidebar) {
+      toggle.addEventListener('click', () => sidebar.classList.toggle('open'));
+    }
+    if (closeBtn && sidebar) {
+      closeBtn.addEventListener('click', () => sidebar.classList.remove('open'));
+    }
+  </script>
+  {% else %}
+  <main class="auth-main">
+    {{ self.content() }}
+  </main>
+  {% endif %}
+</body>
+</html>

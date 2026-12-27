@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1 style="margin:0;color:#8e0000;">Students Management</h1>
+  <p style="color:#555;margin-top:6px;">Add new students and manage registered student details.</p>
+
+  <div class="form-row" style="margin-top:14px;">
+    <div class="form-group" style="max-width:260px;">
+      <label for="new-student-name">Student Name</label>
+      <input id="new-student-name" type="text" placeholder="Enter student name" maxlength="40">
+    </div>
+    <div class="form-group" style="max-width:200px;">
+      <label for="new-student-class">Class</label>
+      <select id="new-student-class">
+        {% for c in classes %}
+        <option value="{{ c.id }}">{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="button" id="add-student-btn" class="primary large">Add Student</button>
+  </div>
+  <p id="student-msg" class="notice hidden" style="margin-top:10px;"></p>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;">Registered Students</h2>
+  <table class="desktop-only-table">
+    <tr>
+      <th>Student Name</th>
+      <th>Class</th>
+      <th>Total Attempts</th>
+      <th>Correct</th>
+      <th>Wrong</th>
+      <th>Accuracy</th>
+      <th>Action</th>
+    </tr>
+    {% for s in students %}
+    {% set acc = ((s.correct_count / s.total_attempts) * 100) | round(1) if s.total_attempts else 0 %}
+    <tr>
+      <td><strong>{{ s.name }}</strong></td>
+      <td>{{ s.class_name or 'Class 1A' }}</td>
+      <td>{{ s.total_attempts }}</td>
+      <td style="color:#1b5e20;font-weight:700;">{{ s.correct_count }}</td>
+      <td style="color:#c62828;font-weight:700;">{{ s.wrong_count }}</td>
+      <td>{{ acc }}%</td>
+      <td><button type="button" class="danger" onclick="removeStudent({{ s.id }})">Remove</button></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7">No students registered yet.</td></tr>
+    {% endfor %}
+  </table>
+
+  <div class="mobile-only-cards">
+    {% for s in students %}
+    <div class="m-card" style="cursor:default;">
+      <div class="m-card-top">
+        <strong style="font-size:1.05rem;">{{ s.name }}</strong>
+        <span class="badge badge-medium">{{ s.class_name or 'Class 1A' }}</span>
+      </div>
+      <div class="m-card-meta" style="justify-content:space-between;margin-top:8px;">
+        <span>Correct: <b style="color:#1b5e20;">{{ s.correct_count }}</b> &middot; Wrong: <b style="color:#e61914;">{{ s.wrong_count }}</b></span>
+        <button type="button" class="danger" style="padding:6px 12px;font-size:0.85rem;" onclick="removeStudent({{ s.id }})">Remove</button>
+      </div>
+    </div>
+    {% else %}
+    <p>No students registered yet.</p>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+const msgEl = document.getElementById('student-msg');
+
+document.getElementById('add-student-btn').addEventListener('click', async () => {
+  msgEl.classList.add('hidden');
+  const name = document.getElementById('new-student-name').value.trim();
+  const class_id = document.getElementById('new-student-class').value || null;
+  if (!name) {
+    msgEl.textContent = 'Please enter a student name.';
+    msgEl.classList.remove('hidden');
+    return;
+  }
+  const res = await fetch('/api/students', {
+    method: 'POST', headers, body: JSON.stringify({ name, class_id })
+  });
+  if (res.ok) location.reload();
+  else {
+    msgEl.textContent = 'Could not add student.';
+    msgEl.classList.remove('hidden');
+  }
+});
+
+window.removeStudent = async function(id) {
+  await fetch(`/api/students/${id}`, { method: 'DELETE', headers });
+  location.reload();
+};
+</script>
+{% endblock %}

@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1 style="margin:0;color:#8e0000;">Assign Sum</h1>
+  <p style="margin:6px 0 18px;color:#555;">Enter your question manually or click Auto Generate, choose who to assign to, and click Submit.</p>
+
+  <!-- Row 1: Enter Your Question + Auto Generate -->
+  <div class="form-row">
+    <div class="form-group" style="flex:2;min-width:240px;">
+      <label for="question-input">Enter Your Question</label>
+      <input id="question-input" type="text" maxlength="120" placeholder="e.g. 125 + 122 or 120 - 45 + 8">
+    </div>
+    <div>
+      <button type="button" id="auto-generate-btn" class="primary large">Auto Generate</button>
+    </div>
+  </div>
+
+  <!-- Row 2: Total Answer + Assigned To + Submit -->
+  <div class="form-row" style="margin-top:14px;">
+    <div class="form-group" style="max-width:200px;">
+      <label for="answer-input">Total Answer</label>
+      <input id="answer-input" type="number" min="0" placeholder="Auto" required>
+    </div>
+    <div class="form-group" style="flex:2;min-width:220px;">
+      <label for="assign-target">Assigned To</label>
+      <select id="assign-target">
+        <option value="all" selected>All Students (Everyone)</option>
+        {% for s in students %}
+        <option value="student:{{ s.id }}">Student: {{ s.name }}</option>
+        {% endfor %}
+        {% for c in classes %}
+        <option value="class:{{ c.id }}">Class: {{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <button type="button" id="submit-assign-btn" class="success large">Submit</button>
+    </div>
+  </div>
+
+  <p id="form-error" class="notice hidden" style="margin-top:12px;"></p>
+  <p id="form-success" class="big good hidden" style="margin-top:14px;"></p>
+</div>
+
+<!-- Below Submit: Red Abacus Beads Position -->
+<div id="beads-result-card" class="card hidden">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <h2 style="margin:0;color:#8e0000;">
+      Abacus Beads Position: <span id="res-question" style="color:#222;"></span> = <span id="res-answer" style="color:#b71c1c;"></span>
+    </h2>
+    <span id="res-diff-badge" class="badge badge-medium">medium</span>
+  </div>
+  <div class="grid-2" style="margin-top:16px;">
+    <div class="abacus-wrap" id="teacher-abacus-svg"></div>
+    <div>
+      <h3>Place-wise Bead Positions</h3>
+      <div class="columns" id="teacher-breakdown"></div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='abacus_svg.js') }}"></script>
+<script>
+const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+
+function showError(msg) {
+  const el = document.getElementById('form-error');
+  if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function showSuccess(msg) {
+  const el = document.getElementById('form-success');
+  if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function renderBeadsBelow(question, answer, difficulty, expected) {
+  document.getElementById('res-question').textContent = question || `Show ${answer}`;
+  document.getElementById('res-answer').textContent = answer;
+  const badge = document.getElementById('res-diff-badge');
+  badge.textContent = difficulty;
+  badge.className = `badge badge-${difficulty}`;
+
+  renderAbacusSVG(document.getElementById('teacher-abacus-svg'), expected);
+  document.getElementById('teacher-breakdown').innerHTML = Object.keys(expected).map(p => {
+    const r = expected[p];
+    return `<div class="column">
+      <strong>${p.replace('_', ' ').toUpperCase()}</strong>
+      <div class="digit">${r.digit}</div>
+      <div>Upper beads: <b>${r.upper}</b></div>
+      <div>Lower beads: <b>${r.lower}</b></div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('beads-result-card').classList.remove('hidden');
+}
+
+// Auto-calculate Total Answer when teacher types a question
+let evalDebounce = null;
+document.getElementById('question-input').addEventListener('input', () => {
+  showSuccess('');
+  clearTimeout(evalDebounce);
+  evalDebounce = setTimeout(async () => {
+    const q = document.getElementById('question-input').value.trim();
+    if (!q) { document.getElementById('answer-input').value = ''; return; }
+    const res = await fetch('/api/evaluate-question', {
+      method: 'POST', headers, body: JSON.stringify({ question: q })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      document.getElementById('answer-input').value = data.answer;
+      showError('');
+    }
+  }, 220);
+});
+
+// Auto Generate button
+document.getElementById('auto-generate-btn').addEventListener('click', async () => {
+  showError('');
+  showSuccess('');
+  const res = await fetch('/api/ai-generate-sum', {
+    method: 'POST', headers, body: JSON.stringify({ difficulty: 'medium' })
+  });
+  const data = await res.json();
+  if (!res.ok) { showError(data.error || 'Auto generate failed'); return; }
+  document.getElementById('question-input').value = data.question;
+  document.getElementById('answer-input').value = data.answer;
+});
+
+// Submit button: saves & assigns, then shows the Red Abacus Beads Position below
+document.getElementById('submit-assign-btn').addEventListener('click', async () => {
+  showError('');
+  showSuccess('');
+  const question_text = document.getElementById('question-input').value.trim();
+  let answer = parseInt(document.getElementById('answer-input').value, 10);
+
+  if (question_text && Number.isNaN(answer)) {
+    const evalRes = await fetch('/api/evaluate-question', {
+      method: 'POST', headers, body: JSON.stringify({ question: question_text })
+    });
+    const evalData = await evalRes.json();
+    if (!evalRes.ok) { showError(evalData.error || 'Invalid question'); return; }
+    answer = evalData.answer;
+    document.getElementById('answer-input').value = answer;
+  }
+
+  if (Number.isNaN(answer) || answer < 0) {
+    showError('Please enter a valid question or non-negative Total Answer.');
+    return;
+  }
+
+  const difficulty = 'medium';
+  const target = document.getElementById('assign-target').value;
+
+  const payload = { answer, question_text, difficulty };
+  if (target === 'all') payload.assign_all = true;
+  else if (target.startsWith('student:')) payload.student_id = target.split(':')[1];
+  else if (target.startsWith('class:')) payload.class_id = target.split(':')[1];
+
+  const res = await fetch('/api/assessments', { method: 'POST', headers, body: JSON.stringify(payload) });
+  const data = await res.json();
+  if (!res.ok) { showError(data.error || 'Failed to assign sum'); return; }
+
+  showSuccess(`Submitted & assigned "${data.question_text}" (Total Answer: ${data.answer})!`);
+  renderBeadsBelow(data.question_text, data.answer, data.difficulty, data.expected_configuration);
+});
+</script>
+{% endblock %}

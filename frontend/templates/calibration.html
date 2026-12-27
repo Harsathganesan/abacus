@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1>Abacus Camera Calibration</h1>
+  <p>Adjust rod positions, reckoning bar region, bead dimensions, lighting/HSV thresholds, and confidence threshold for your physical abacus. Test detection before starting an assessment.</p>
+
+  <div class="grid-2">
+    <div>
+      <h3>Geometry &amp; Regions (Rectified Pixels)</h3>
+      <div class="form-row">
+        <div class="form-group"><label>Board Width</label><input id="cal-width" type="number" value="{{ calibration.width }}"></div>
+        <div class="form-group"><label>Board Height</label><input id="cal-height" type="number" value="{{ calibration.height }}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Hundreds Rod X</label><input id="cal-rod-0" type="number" value="{{ calibration.rod_x[0] }}"></div>
+        <div class="form-group"><label>Tens Rod X</label><input id="cal-rod-1" type="number" value="{{ calibration.rod_x[1] }}"></div>
+        <div class="form-group"><label>Ones Rod X</label><input id="cal-rod-2" type="number" value="{{ calibration.rod_x[2] }}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Bar Search Top Y</label><input id="cal-bar-top" type="number" value="{{ calibration.bar_range[0] }}"></div>
+        <div class="form-group"><label>Bar Search Bottom Y</label><input id="cal-bar-bot" type="number" value="{{ calibration.bar_range[1] }}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Bead Height (px)</label><input id="cal-bead-h" type="number" value="{{ calibration.bead_h }}"></div>
+        <div class="form-group"><label>Bead Width (px)</label><input id="cal-bead-w" type="number" value="{{ calibration.bead_w }}"></div>
+      </div>
+    </div>
+
+    <div>
+      <h3>Lighting, Colour &amp; Confidence</h3>
+      <div class="form-row">
+        <div class="form-group"><label>Min Saturation (0–255)</label><input id="cal-sat" type="number" min="0" max="255" value="{{ calibration.saturation_min }}"></div>
+        <div class="form-group"><label>Min Brightness/Value (0–255)</label><input id="cal-val" type="number" min="0" max="255" value="{{ calibration.value_min }}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Min Sharpness</label><input id="cal-sharp" type="number" step="1" value="{{ calibration.min_sharpness }}"></div>
+        <div class="form-group"><label>Confidence Threshold (0.1–0.99)</label><input id="cal-conf" type="number" step="0.05" min="0.1" max="0.99" value="{{ calibration.confidence_threshold }}"></div>
+      </div>
+      <div style="margin-top:8px;">
+        <label><input type="checkbox" id="cal-persp" {% if calibration.perspective_correction %}checked{% endif %}> Enable Camera Perspective Correction</label><br>
+        <label><input type="checkbox" id="cal-adaptive" {% if calibration.use_adaptive_color %}checked{% endif %}> Adaptive Lighting / Pale Bead Mode</label>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="button" id="save-cal-btn" class="success">Save Calibration</button>
+        <button type="button" id="reset-cal-btn" class="plain">Reset Defaults</button>
+      </div>
+      <p id="cal-status" class="notice hidden"></p>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Test Detection</h2>
+  <div class="form-row">
+    <button type="button" id="cal-cam-btn" class="primary">Start Camera</button>
+    <button type="button" id="cal-test-cam-btn" class="success" disabled>Test Camera Frame</button>
+    <input type="file" id="cal-test-file" accept="image/*">
+    <button type="button" id="cal-test-file-btn" class="primary">Test Uploaded Photo</button>
+  </div>
+  <video id="cal-video" autoplay playsinline muted class="hidden"></video>
+  <div id="cal-test-result" style="margin-top:14px;"></div>
+</div>
+
+<script>
+const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+let calStream = null;
+const calVideo = document.getElementById('cal-video');
+
+function readFormCal() {
+  const sat = parseInt(document.getElementById('cal-sat').value, 10);
+  const val = parseInt(document.getElementById('cal-val').value, 10);
+  return {
+    width: parseInt(document.getElementById('cal-width').value, 10),
+    height: parseInt(document.getElementById('cal-height').value, 10),
+    rod_x: [
+      parseInt(document.getElementById('cal-rod-0').value, 10),
+      parseInt(document.getElementById('cal-rod-1').value, 10),
+      parseInt(document.getElementById('cal-rod-2').value, 10)
+    ],
+    bar_range: [
+      parseInt(document.getElementById('cal-bar-top').value, 10),
+      parseInt(document.getElementById('cal-bar-bot').value, 10)
+    ],
+    bead_h: parseInt(document.getElementById('cal-bead-h').value, 10),
+    bead_w: parseInt(document.getElementById('cal-bead-w').value, 10),
+    saturation_min: sat,
+    value_min: val,
+    hsv_lower: [0, sat, val],
+    min_sharpness: parseFloat(document.getElementById('cal-sharp').value),
+    confidence_threshold: parseFloat(document.getElementById('cal-conf').value),
+    perspective_correction: document.getElementById('cal-persp').checked,
+    use_adaptive_color: document.getElementById('cal-adaptive').checked
+  };
+}
+
+function showCalStatus(msg) {
+  const el = document.getElementById('cal-status');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+document.getElementById('save-cal-btn').addEventListener('click', async () => {
+  const res = await fetch('/api/calibration', {
+    method: 'POST', headers, body: JSON.stringify({ calibration: readFormCal() })
+  });
+  const data = await res.json();
+  if (res.ok) showCalStatus('Calibration saved successfully!');
+  else showCalStatus(data.error || 'Failed to save');
+});
+
+document.getElementById('reset-cal-btn').addEventListener('click', async () => {
+  await fetch('/api/calibration', { method: 'POST', headers, body: JSON.stringify({ reset: true }) });
+  location.reload();
+});
+
+document.getElementById('cal-cam-btn').addEventListener('click', async () => {
+  calStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  calVideo.srcObject = calStream;
+  calVideo.classList.remove('hidden');
+  calVideo.onloadeddata = () => { document.getElementById('cal-test-cam-btn').disabled = false; };
+});
+
+async function runCalTest(blob) {
+  const fd = new FormData();
+  fd.append('photo', blob, 'test.jpg');
+  fd.append('calibration', JSON.stringify(readFormCal()));
+  const res = await fetch('/api/calibration/test', {
+    method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+  });
+  const data = await res.json();
+  const box = document.getElementById('cal-test-result');
+  if (data.status !== 'OK') {
+    box.innerHTML = `<div class="big unclear"><strong>${data.message}</strong><br><small>${data.reason || ''}</small></div>`;
+    return;
+  }
+  const b = data.beads;
+  box.innerHTML = `<div class="big good">
+    <strong>Detection OK!</strong> Detected digits: <b>${data.digits.join('')}</b>
+    (Confidence: ${Math.round(data.confidence * 100)}%, Sharpness: ${data.sharpness})
+    <div>Hundreds: U${b.hundreds.upper} L${b.hundreds.lower} | Tens: U${b.tens.upper} L${b.tens.lower} | Ones: U${b.ones.upper} L${b.ones.lower}</div>
+  </div>`;
+}
+
+document.getElementById('cal-test-cam-btn').addEventListener('click', () => {
+  const c = document.createElement('canvas');
+  c.width = calVideo.videoWidth;
+  c.height = calVideo.videoHeight;
+  c.getContext('2d').drawImage(calVideo, 0, 0);
+  c.toBlob(blob => runCalTest(blob), 'image/jpeg', 0.92);
+});
+
+document.getElementById('cal-test-file-btn').addEventListener('click', () => {
+  const f = document.getElementById('cal-test-file').files[0];
+  if (!f) { alert('Select an image file first.'); return; }
+  runCalTest(f);
+});
+</script>
+{% endblock %}
+

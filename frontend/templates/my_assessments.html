@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+    <h1 style="margin:0;color:#8e0000;">Assessments</h1>
+    <div class="form-row" style="align-items:center;gap:8px;">
+      <div class="form-group" style="min-width:160px;">
+        <label for="date-filter" style="font-size:0.82rem;">Filter by Date</label>
+        <input id="date-filter" type="date">
+      </div>
+      <button type="button" id="clear-date-btn" class="plain" style="margin-top:18px;">All Dates</button>
+    </div>
+  </div>
+
+  <div id="student-assessments-table" data-student-id="{{ selected_student or '' }}" style="margin-top:14px;">Loading assessments...</div>
+</div>
+
+<script>
+const box = document.getElementById('student-assessments-table');
+const studentId = box.dataset.studentId;
+const dateFilter = document.getElementById('date-filter');
+let allItems = [];
+
+function renderList() {
+  const chosenDate = dateFilter.value;
+  const items = chosenDate
+    ? allItems.filter(a => ((a.assigned_at || '').split(' ')[0] === chosenDate))
+    : allItems;
+
+  if (!items.length) {
+    box.innerHTML = '<p>No sums found for the selected date.</p>';
+    return;
+  }
+
+  box.innerHTML = `<table class="desktop-only-table">
+    <tr>
+      <th>Date</th>
+      <th>Question</th>
+      <th>Status</th>
+      <th>Attempts</th>
+      <th>Action</th>
+    </tr>
+    ${items.map(a => {
+      const dateOnly = (a.assigned_at || '').split(' ')[0] || '-';
+      const isDone = a.assignment_status === 'completed';
+      const attCount = (a.attempts || []).length;
+      const q = a.question_text || '';
+      const shortQ = q.length > 35 ? q.slice(0, 35) + '...' : q;
+      return `<tr>
+        <td>${dateOnly}</td>
+        <td><strong>${shortQ}</strong></td>
+        <td><span class="badge badge-${isDone ? 'ok' : 'medium'}">${isDone ? 'Completed' : 'Pending'}</span></td>
+        <td>${attCount}</td>
+        <td><a href="/student/solve/${a.assessment_id}"><button type="button" class="primary">Solve</button></a></td>
+      </tr>`;
+    }).join('')}
+  </table>
+  <div class="mobile-only-cards">
+    ${items.map(a => {
+      const dateOnly = (a.assigned_at || '').split(' ')[0] || '-';
+      const isDone = a.assignment_status === 'completed';
+      const attCount = (a.attempts || []).length;
+      const q = a.question_text || '';
+      const shortQ = q.length > 24 ? q.slice(0, 24) + '...' : q;
+      return `<div class="m-card" onclick="window.location='/student/solve/${a.assessment_id}'">
+        <div class="m-card-top">
+          <strong style="color:#8e0000;">${shortQ}</strong>
+          <span class="badge badge-${isDone ? 'ok' : 'medium'}">${isDone ? 'Completed' : 'Pending'}</span>
+        </div>
+        <div class="m-card-meta" style="justify-content:space-between;">
+          <span>${dateOnly} &middot; Attempts: ${attCount}</span>
+          <span style="color:#e61914;font-weight:600;">Solve &rarr;</span>
+        </div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+async function loadAssessmentsTable() {
+  const url = studentId ? `/api/student/assessments?student_id=${encodeURIComponent(studentId)}` : '/api/student/assessments';
+  const res = await fetch(url);
+  const data = await res.json();
+  allItems = data.assessments || [];
+  renderList();
+}
+
+dateFilter.addEventListener('change', renderList);
+document.getElementById('clear-date-btn').addEventListener('click', () => {
+  dateFilter.value = '';
+  renderList();
+});
+
+loadAssessmentsTable();
+</script>
+{% endblock %}

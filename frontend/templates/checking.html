@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Top Card: Your Question -->
+<div class="card">
+  <h1 style="margin:0 0 10px;color:#8e0000;">Checking Answers</h1>
+  <div class="form-row">
+    <div class="form-group" style="flex:2;min-width:260px;">
+      <label for="teacher-check-assessment">Your Question</label>
+      <select id="teacher-check-assessment"></select>
+    </div>
+  </div>
+</div>
+
+<!-- Camera Box: Open Camera + Live Auto-Analyze Result Side-by-Side (No Capture Button) -->
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+    <h2 style="margin:0;">Live Camera Check</h2>
+    <input type="file" id="t-native-cam" accept="image/*" capture="environment" class="hidden">
+    <button type="button" id="t-start-cam" class="primary large mobile-full-btn">Open Camera</button>
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <div>
+      <video id="t-video" autoplay playsinline muted class="hidden"></video>
+      <p id="t-cam-placeholder" style="color:#666;margin:10px 0;">Click <b>Open Camera</b> to start live abacus bead analysis.</p>
+    </div>
+
+    <div id="t-live-box" class="big unclear hidden">
+      <div id="t-live-status"><strong>Waiting for abacus...</strong></div>
+      <div id="t-live-mistake" style="font-size:0.98rem;margin-top:8px;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Separate Box Below: Upload a Photo -->
+<div class="card">
+  <h2 style="margin-top:0;">Upload a Photo</h2>
+  <p style="color:#555;margin-top:4px;">Upload a photo of the abacus to analyze and check the answer.</p>
+  <div class="form-row">
+    <div class="form-group" style="max-width:340px;">
+      <input type="file" id="t-upload-file" accept="image/*">
+    </div>
+    <button type="button" id="t-upload-btn" class="primary large">Analyze Photo</button>
+  </div>
+  <p id="t-upload-error" class="notice hidden" style="margin-top:10px;"></p>
+
+  <div id="t-upload-result-wrap" class="hidden" style="margin-top:16px;">
+    <div id="t-upload-result" class="big"></div>
+    <div class="grid-2" style="margin-top:14px;">
+      <div>
+        <h4>Expected</h4>
+        <div id="t-expected-svg"></div>
+      </div>
+      <div>
+        <h4>Detected</h4>
+        <div id="t-detected-svg"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='abacus_svg.js') }}"></script>
+<script>
+const csrf = document.querySelector('meta[name="csrf-token"]').content;
+let allAssessments = [];
+let tStream = null;
+let tTimer = null;
+
+async function loadOptions() {
+  const res = await fetch('/api/assessments');
+  const data = await res.json();
+  allAssessments = data.assessments || [];
+  const sel = document.getElementById('teacher-check-assessment');
+  sel.innerHTML = allAssessments.map(a =>
+    `<option value="${a.id}">${a.question_text} (Answer: ${a.answer})</option>`
+  ).join('') || '<option value="">No questions assigned yet — go to Assign Sum first</option>';
+}
+
+const tVideo = document.getElementById('t-video');
+const tStartBtn = document.getElementById('t-start-cam');
+const tPlaceholder = document.getElementById('t-cam-placeholder');
+const tLiveBox = document.getElementById('t-live-box');
+const tLiveStatus = document.getElementById('t-live-status');
+const tLiveMistake = document.getElementById('t-live-mistake');
+
+tStartBtn.addEventListener('click', async () => {
+  if (tStream) {
+    tStream.getTracks().forEach(t => t.stop());
+    tStream = null;
+    clearInterval(tTimer);
+    tVideo.classList.add('hidden');
+    tLiveBox.classList.add('hidden');
+    tPlaceholder.classList.remove('hidden');
+    tStartBtn.textContent = 'Open Camera';
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById('t-native-cam').click();
+    return;
+  }
+  try {
+    tStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+    tVideo.srcObject = tStream;
+    tVideo.classList.remove('hidden');
+    tPlaceholder.classList.add('hidden');
+    tLiveBox.classList.remove('hidden');
+    tStartBtn.textContent = 'Close Camera';
+    tVideo.onloadeddata = () => startLiveAnalyze();
+  } catch (_) {
+    document.getElementById('t-native-cam').click();
+  }
+});
+
+function startLiveAnalyze() {
+  if (tTimer) clearInterval(tTimer);
+  tTimer = setInterval(() => {
+    const aid = document.getElementById('teacher-check-assessment').value;
+    if (!aid || !tVideo.videoWidth || !tStream) return;
+
+    const c = document.createElement('canvas');
+    c.width = tVideo.videoWidth;
+    c.height = tVideo.videoHeight;
+    c.getContext('2d').drawImage(tVideo, 0, 0);
+
+    c.toBlob(async (blob) => {
+      if (!blob) return;
+      const fd = new FormData();
+      fd.append('assessment_id', aid);
+      fd.append('photo', blob, 'live.jpg');
+      try {
+        const res = await fetch('/api/vision/detect', {
+          method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+        });
+        const det = await res.json();
+        if (det.status === 'OK' && det.verification) {
+          const v = det.verification;
+          tVideo.classList.toggle('cam-correct', v.all_correct);
+          tVideo.classList.toggle('cam-wrong', !v.all_correct);
+          if (v.all_correct) {
+            tLiveBox.className = 'big good';
+            tLiveStatus.innerHTML = `<strong>CORRECT!</strong> (${Math.round(det.confidence * 100)}% confidence)`;
+            tLiveMistake.innerHTML = 'Your abacus bead positions match the expected answer.';
+          } else {
+            tLiveBox.className = 'big bad';
+            tLiveStatus.innerHTML = `<strong>WRONG!</strong> Detected: <b>${det.digits.join('')}</b>`;
+            tLiveMistake.innerHTML = v.errors.map(e => `<div>&bull; ${e}</div>`).join('');
+          }
+        } else {
+          tVideo.classList.remove('cam-correct', 'cam-wrong');
+          tLiveBox.className = 'big unclear';
+          tLiveStatus.innerHTML = `<strong>${det.message || 'Align abacus in camera'}</strong>`;
+          tLiveMistake.innerHTML = det.reason ? `<small>${det.reason}</small>` : '';
+        }
+      } catch (_) {}
+    }, 'image/jpeg', 0.78);
+  }, 1200);
+}
+
+async function analyzeTeacherPhotoFile(file) {
+  const errEl = document.getElementById('t-upload-error');
+  errEl.classList.add('hidden');
+  const aid = document.getElementById('teacher-check-assessment').value;
+  if (!aid) { errEl.textContent = 'Please select a question first.'; errEl.classList.remove('hidden'); return; }
+  if (!file) { errEl.textContent = 'Please choose a photo to upload first.'; errEl.classList.remove('hidden'); return; }
+
+  const fd = new FormData();
+  fd.append('assessment_id', aid);
+  fd.append('photo', file, 'upload.jpg');
+
+  const res = await fetch('/api/vision/detect', {
+    method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+  });
+  const det = await res.json();
+
+  const wrap = document.getElementById('t-upload-result-wrap');
+  const box = document.getElementById('t-upload-result');
+  wrap.classList.remove('hidden');
+
+  if (det.status !== 'OK' || !det.verification) {
+    box.className = 'big unclear';
+    box.innerHTML = `<strong>${det.message}</strong>${det.reason ? `<div style="font-size:0.9rem;margin-top:4px;">${det.reason}</div>` : ''}`;
+    document.getElementById('t-expected-svg').innerHTML = '';
+    document.getElementById('t-detected-svg').innerHTML = '';
+    return;
+  }
+
+  const v = det.verification;
+  const errorRods = v.rods.filter(r => !r.correct).map(r => r.place);
+  box.className = `big ${v.all_correct ? 'good' : 'bad'}`;
+  box.innerHTML = `<strong>${v.all_correct ? 'CORRECT!' : 'WRONG!'}</strong>
+    Detected: <b>${det.digits.join('')}</b> (Confidence: ${Math.round(det.confidence * 100)}%)
+    ${v.all_correct ? '<div>Your abacus arrangement is correct.</div>' : `<div style="margin-top:6px;">${v.errors.join(' ')}</div>`}`;
+
+  renderAbacusSVG(document.getElementById('t-expected-svg'), det.expected, { allCorrect: v.all_correct });
+  renderAbacusSVG(document.getElementById('t-detected-svg'), det.detected, { errorRods, allCorrect: v.all_correct });
+}
+
+document.getElementById('t-native-cam').addEventListener('change', (e) => {
+  if (e.target.files[0]) analyzeTeacherPhotoFile(e.target.files[0]);
+});
+
+document.getElementById('t-upload-btn').addEventListener('click', () => {
+  analyzeTeacherPhotoFile(document.getElementById('t-upload-file').files[0]);
+});
+
+loadOptions();
+</script>
+{% endblock %}
