@@ -8,7 +8,18 @@ window.renderAbacusSVG = function renderAbacusSVG(container, config, options = {
   if (!container || !config) return;
   const errorRods = new Set(options.errorRods || []);
   const allCorrect = Boolean(options.allCorrect);
-  const places = Object.keys(config);
+  const PLACE_ORDER = [
+    'billions', 'hundred_millions', 'ten_millions', 'millions',
+    'hundred_thousands', 'ten_thousands', 'thousands', 'hundreds', 'tens', 'ones'
+  ];
+  const places = Object.keys(config).sort((a, b) => {
+    const ia = PLACE_ORDER.indexOf(a);
+    const ib = PLACE_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return b.localeCompare(a);
+  });
   if (!places.length) return;
 
   const formatLabel = (p) => {
