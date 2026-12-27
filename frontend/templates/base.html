@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Camera-Based Abacus Reading &amp; Practice Assessment</title>
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='21') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='22') }}">
 </head>
 <body class="{{ 'has-sidebar' if (session.get('teacher') or session.get('student_id')) else 'auth-body' }}">
   {% if session.get('teacher') or session.get('student_id') %}

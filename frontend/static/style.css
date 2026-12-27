@@ -14,16 +14,16 @@
 body { margin: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #fff8f7; color: #222; }
 
 /* Sidebar Dashboard Shell */
-.app-shell { display: flex; height: 100vh; overflow: hidden; }
+.app-shell { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
 .sidebar {
-  width: 240px; flex-shrink: 0; display: flex; flex-direction: column; height: 100vh;
+  width: 240px; flex-shrink: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh;
   background: linear-gradient(180deg, #e61914 0%, #c8140f 100%);
   color: #fff; padding: 20px 14px; box-shadow: 2px 0 14px rgba(230,25,20,0.22);
 }
-.sidebar-brand { padding: 6px 10px 18px; border-bottom: 1px solid rgba(255,255,255,0.24); margin-bottom: 14px; }
+.sidebar-brand { padding: 6px 10px 18px; border-bottom: 1px solid rgba(255,255,255,0.24); margin-bottom: 14px; flex-shrink: 0; }
 .brand-title { font-size: 1.35rem; font-weight: 700; letter-spacing: 0.3px; }
 .brand-role { font-size: 0.85rem; color: #ffe8e6; margin-top: 4px; }
-.sidebar-nav { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.sidebar-nav { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; }
 .side-link {
   display: block; padding: 11px 14px; border-radius: 8px; color: #fff5f5;
   text-decoration: none; font-weight: 500; transition: background 0.15s;
@@ -189,7 +189,7 @@ th { background: #fff1ef; color: #c0392b; font-weight: 600; }
 
 .mobile-only-cards { display: none; }
 @media (max-width: 768px) {
-  .sidebar { position: fixed; left: -260px; top: 0; bottom: 0; z-index: 100; transition: left 0.2s; }
+  .sidebar { position: fixed; left: -260px; top: 0; bottom: 0; height: auto; z-index: 100; transition: left 0.2s; }
   .sidebar.open { left: 0; }
   .sidebar-close { display: inline-flex; align-items: center; justify-content: center; }
   .menu-toggle { display: inline-block; }
