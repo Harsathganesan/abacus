@@ -28,7 +28,7 @@
     </div>
 
     <div>
-      <button type="button" id="submit-solve-btn" class="success large">Verify &amp; Submit</button>
+      <button type="button" id="submit-solve-btn" class="success large">Submit</button>
     </div>
   </div>
 
@@ -98,16 +98,13 @@
 
 {% if attempts %}
 <div class="card">
-  <h3 style="margin-top:0;">Previous Attempts</h3>
+  <h3 style="margin-top:0;">Previous Submissions</h3>
   <table>
-    <tr><th>Attempt</th><th>Result</th><th>Hundreds</th><th>Tens</th><th>Ones</th><th>Date</th></tr>
+    <tr><th>Attempt</th><th>Status</th><th>Date</th></tr>
     {% for at in attempts %}
     <tr>
       <td>#{{ at.attempt_number }}</td>
-      <td><span class="badge badge-{{ 'ok' if at.overall_status == 'CORRECT' else 'wrong' }}">{{ at.overall_status }}</span></td>
-      <td>{{ at.hundreds_status }}</td>
-      <td>{{ at.tens_status }}</td>
-      <td>{{ at.ones_status }}</td>
+      <td><span class="badge">Submitted to Teacher</span></td>
       <td>{{ at.created_at.split(' ')[0] if at.created_at else '-' }}</td>
     </tr>
     {% endfor %}
@@ -268,63 +265,13 @@ async function submitBlob(blob) {
   const data = await res.json();
   if (res.ok && data.status === 'VERIFIED') {
     showOk('Uploaded successfully! Your abacus work has been submitted to your teacher.');
-  }
-  showResult(data);
-}
-
-function showResult(data) {
-  const card = document.getElementById('result-card');
-  const banner = document.getElementById('result-banner');
-  const details = document.getElementById('result-details');
-  const imgWrap = document.getElementById('result-images-wrap');
-  const upImg = document.getElementById('result-uploaded-img');
-  const dbgImg = document.getElementById('result-debug-img');
-  card.classList.remove('hidden');
-
-  if (data.uploaded_image || data.debug_image) {
-    imgWrap.classList.remove('hidden');
-    upImg.src = data.uploaded_image || '';
-    upImg.style.display = data.uploaded_image ? 'block' : 'none';
-    dbgImg.src = data.debug_image || '';
-    dbgImg.style.display = data.debug_image ? 'block' : 'none';
+    okEl.scrollIntoView({ behavior: 'smooth' });
   } else {
-    imgWrap.classList.add('hidden');
+    showErr(data.message || 'Unable to read your abacus photo. Please upload a clearer image.');
   }
-
-  if (data.status === 'UNCLEAR') {
-    banner.className = 'big unclear';
-    banner.innerHTML = `<strong>${data.message}</strong>${data.reason ? `<div style="font-size:0.95rem;margin-top:6px;">${data.reason}</div>` : ''}`;
-    if (Array.isArray(data.rod_details) && data.rod_details.length) {
-      details.innerHTML = `<table><tr><th>Rod</th><th>Place</th><th>Upper</th><th>Lower</th><th>Coordinates</th></tr>` +
-        data.rod_details.map(r => `<tr><td>Rod ${r.rod_number}</td><td>${r.place}</td><td>${r.upper_total}</td><td>${r.lower_total}</td><td><small>U:${JSON.stringify(r.upper_coords)} L:${JSON.stringify(r.lower_coords)}</small></td></tr>`).join('') +
-        `</table>`;
-    } else {
-      details.innerHTML = '';
-    }
-    document.getElementById('result-expected-svg').innerHTML = '';
-    document.getElementById('result-detected-svg').innerHTML = '';
-    return;
-  }
-
-  const v = data.verification;
-  const errorRods = v.rods.filter(r => !r.correct).map(r => r.place);
-  banner.className = `big ${v.all_correct ? 'good' : 'bad'}`;
-  banner.innerHTML = `<strong>${v.headline}</strong> ${v.summary}
-    <div style="font-size:0.95rem;margin-top:6px;">Score: <b>${v.score}%</b> | Attempt: <b>#${data.attempt_number}</b> | Confidence: <b>${Math.round(data.detection_confidence * 100)}%</b></div>`;
-
-  details.innerHTML = `<div class="columns">
-    ${v.rods.map(r => `<div class="column ${r.correct ? 'good' : 'bad'}">
-      <strong>${r.place.toUpperCase()}: ${r.correct ? 'Correct' : 'Incorrect'}</strong>
-      <div>Expected: ${r.expected.upper} upper, ${r.expected.lower} lower</div>
-      <div>Detected: ${r.detected.upper} upper, ${r.detected.lower} lower</div>
-      ${r.correct ? '' : `<div style="margin-top:6px;font-weight:600;">${r.message}</div>`}
-    </div>`).join('')}
-  </div>`;
-
-  renderAbacusSVG(document.getElementById('result-expected-svg'), data.expected, { allCorrect: v.all_correct });
-  renderAbacusSVG(document.getElementById('result-detected-svg'), data.detected, { errorRods, allCorrect: v.all_correct });
-  card.scrollIntoView({ behavior: 'smooth' });
 }
+
+function showResult() {}
 </script>
 {% endblock %}
 

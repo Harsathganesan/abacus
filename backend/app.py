@@ -71,6 +71,21 @@ def _decode_bytes(data, source="upload"):
     return img
 
 
+def _load_submission_image(img_ref):
+    """Load stored submission image from Cloudinary URL or local CAPTURE_DIR."""
+    if not img_ref:
+        return None
+    if img_ref.startswith(("http://", "https://")):
+        try:
+            with urllib.request.urlopen(img_ref, timeout=10) as resp:
+                raw = resp.read()
+            return cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        except Exception:
+            return None
+    path = os.path.join(config.CAPTURE_DIR, img_ref)
+    return cv2.imread(path) if os.path.exists(path) else None
+
+
 def decode(upload):
     data = upload.read() if upload else b""
     return _decode_bytes(data, source=getattr(upload, "filename", "upload") or "upload")
@@ -330,6 +345,14 @@ def create_app(pin=None):
         expected = json.loads(sub["expected_configuration"])
         detected = json.loads(sub["detected_configuration"])
         verification = json.loads(sub["feedback_json"])
+        debug_image = None
+        rod_details = []
+        img = _load_submission_image(sub.get("image"))
+        if img is not None:
+            cal = db.get_active_calibration()
+            vision = reader.read_detailed(img, cal, num_rods=len(expected))
+            debug_image = vision.get("debug_image")
+            rod_details = vision.get("rod_details", [])
         return render_template(
             "history_detail.html",
             mode="submission",
@@ -337,6 +360,8 @@ def create_app(pin=None):
             expected=expected,
             detected=detected,
             verification=verification,
+            debug_image=debug_image,
+            rod_details=rod_details,
         )
 
     @app.route("/dashboard")
@@ -770,19 +795,7 @@ def create_app(pin=None):
         if not img_ref:
             return jsonify({"status": "UNCLEAR", "message": "No image stored for this submission."}), 400
 
-        img = None
-        if img_ref.startswith(("http://", "https://")):
-            try:
-                with urllib.request.urlopen(img_ref, timeout=10) as resp:
-                    raw = resp.read()
-                img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-            except Exception:
-                img = None
-        else:
-            path = os.path.join(config.CAPTURE_DIR, img_ref)
-            if os.path.exists(path):
-                img = cv2.imread(path)
-
+        img = _load_submission_image(sub.get("image"))
         if img is None:
             return jsonify({"status": "UNCLEAR", "message": "Could not load stored image."}), 400
 
@@ -814,6 +827,8 @@ def create_app(pin=None):
             "expected": expected,
             "detected": detected,
             "verification": verification,
+            "debug_image": vision.get("debug_image"),
+            "rod_details": vision.get("rod_details", []),
         })
 
     @app.route("/api/calibration", methods=["GET"])

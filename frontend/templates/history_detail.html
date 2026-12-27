@@ -67,7 +67,7 @@ if (box) renderAbacusSVG(box, JSON.parse(box.dataset.expected));
 </div>
 
 <div class="card">
-  <h2 style="margin-top:0;">Uploaded Image vs. Reference Abacus</h2>
+  <h2 style="margin-top:0;">Uploaded Image vs. CV Bead Detection vs. Reference Abacus</h2>
   <div class="grid-2" style="align-items:start;">
     <div>
       <h3>Student's Uploaded Image</h3>
@@ -79,10 +79,20 @@ if (box) renderAbacusSVG(box, JSON.parse(box.dataset.expected));
       {% endif %}
     </div>
     <div>
-      <h3>Reference Abacus (Expected: {{ sub.answer }})</h3>
+      <h3>CV Detection (Active Beads &amp; Calculated Value)</h3>
+      {% if debug_image %}
+      <img src="{{ debug_image }}" alt="CV debug overlay" style="max-width:100%;border-radius:10px;border:2px solid #16a34a;">
+      {% else %}
       <img src="{{ url_for('api_reference_abacus_png', value=sub.answer) }}" alt="Reference abacus" style="max-width:100%;border-radius:10px;border:2px solid #e2e8f0;">
+      {% endif %}
     </div>
   </div>
+  {% if debug_image %}
+  <div style="margin-top:14px;">
+    <h3>Reference Abacus (Expected: {{ sub.answer }})</h3>
+    <img src="{{ url_for('api_reference_abacus_png', value=sub.answer) }}" alt="Reference abacus" style="max-width:480px;width:100%;border-radius:10px;border:2px solid #e2e8f0;">
+  </div>
+  {% endif %}
 </div>
 
 <div class="card">
