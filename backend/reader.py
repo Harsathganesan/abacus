@@ -666,58 +666,19 @@ def _render_deck_debug(roi_bgr, bar_offset_y, rod_xs, boxes_by_rod, title):
 
 
 def render_debug_image(board, bar, rod_xs, rods_info, target_indices=None):
-    """Render annotated debug image: green=active, grey=inactive, yellow=uncertain, centre bar line."""
+    """Highlight ONLY the active beads touching the centre horizontal reckoning bar in GREEN."""
     vis = board.copy()
-    bh, bw = vis.shape[:2]
-    target_set = set(target_indices) if target_indices is not None else set()
     bar_center = int(round(0.5 * (bar[0] + bar[1])))
+    cv2.line(vis, (0, bar_center), (vis.shape[1], bar_center), (0, 220, 0), 1)
 
-    # Complete abacus boundary + reckoning bar & centre line
-    cv2.rectangle(vis, (1, 1), (bw - 2, bh - 2), (255, 180, 0), 2)
-    cv2.line(vis, (0, bar[0]), (bw, bar[0]), (255, 220, 0), 2)
-    cv2.line(vis, (0, bar[1]), (bw, bar[1]), (255, 220, 0), 2)
-    cv2.line(vis, (0, bar_center), (bw, bar_center), (0, 255, 255), 1)
-    cv2.putText(vis, f"BAR(c={bar_center})", (6, max(14, bar[0] - 4)),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.40, (0, 255, 255), 1, cv2.LINE_AA)
-
-    for idx, x in enumerate(rod_xs):
-        is_target = idx in target_set
-        line_color = (255, 140, 0) if is_target else (160, 160, 160)
-        cv2.line(vis, (int(x), 0), (int(x), bh), line_color, 1)
-
+    for idx in range(len(rod_xs)):
         info = rods_info.get(idx)
-        label = f"R{idx + 1}" if idx != 6 else "R7(1s)"
-        if info is not None:
-            label += f" V:{info['digit']}"
-        cv2.putText(
-            vis, label, (max(2, int(x) - 24), 14),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.36,
-            (0, 255, 255) if is_target else (220, 220, 220), 1, cv2.LINE_AA,
-        )
-
         if info is None:
             continue
-        is_valid = info.get("valid", True)
-        if not is_valid:
-            cv2.putText(vis, f"D:{info.get('upper_total',0)}/{info.get('lower_total',0)}",
-                        (max(2, int(x) - 22), bh - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.34, (0, 220, 255), 1, cv2.LINE_AA)
-
-        for b_idx, box in enumerate(info.get("boxes", [])):
-            if not is_valid:
-                color = (0, 220, 255)  # Yellow for uncertain rod
-            elif box["active"]:
-                color = (0, 210, 0)    # Green for active
-            else:
-                color = (150, 150, 150)  # Grey for inactive
-            cv2.rectangle(vis, (box["x1"], box["y1"]), (box["x2"], box["y2"]), color, 2)
-            cx = int((box["x1"] + box["x2"]) / 2)
-            cy = int((box["y1"] + box["y2"]) / 2)
-            cv2.circle(vis, (cx, cy), 2, color, -1)
-            tag = box.get("label", f"B{b_idx + 1}")
-            cv2.putText(
-                vis, tag, (box["x1"] + 2, min(bh - 4, box["y1"] + 12)),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.32, (255, 255, 255), 1, cv2.LINE_AA,
-            )
+        for box in info.get("boxes", []):
+            if not box.get("active"):
+                continue
+            cv2.rectangle(vis, (box["x1"], box["y1"]), (box["x2"], box["y2"]), (0, 220, 0), 2)
     return vis
 
 
