@@ -77,7 +77,22 @@ def create_app(pin=None):
     app.json.sort_keys = False
     pin = pin or os.environ.get("TEACHER_PIN") or "%06d" % secrets.randbelow(10 ** 6)
     app.config["TEACHER_PIN"] = pin
-    db.init()
+    app.config["DB_INIT_ERROR"] = None
+    try:
+        db.init()
+    except Exception as exc:
+        app.config["DB_INIT_ERROR"] = str(exc)
+
+    @app.route("/api/health")
+    def api_health():
+        return jsonify({
+            "status": "error" if app.config["DB_INIT_ERROR"] else "ok",
+            "use_mongo": db.use_mongo(),
+            "db_error": app.config["DB_INIT_ERROR"],
+            "cloudinary_configured": bool(
+                config.CLOUDINARY_CLOUD_NAME and config.CLOUDINARY_API_KEY and config.CLOUDINARY_API_SECRET
+            ),
+        })
 
     def token():
         session.setdefault("csrf", secrets.token_hex(16))
