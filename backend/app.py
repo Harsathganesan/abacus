@@ -1,6 +1,8 @@
 """Flask application for exercises, assessments, camera verification, calibration and dashboard."""
 import base64
+import io
 import json
+import logging
 import os
 import random
 import re
@@ -15,6 +17,7 @@ if _BACKEND_DIR not in sys.path:
 
 import cv2
 import numpy as np
+from PIL import Image, ImageOps
 from flask import (Flask, Response, abort, flash, jsonify, redirect,
                    render_template, request, send_from_directory, session,
                    url_for)
@@ -27,16 +30,46 @@ import reader
 import storage
 import synth
 
+logger = logging.getLogger(__name__)
 
-def decode(upload):
-    data = upload.read() if upload else b""
-    img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
+
+def _decode_bytes(data, source="upload"):
+    """Decode raw image bytes with EXIF orientation normalization and channel/dimension logging."""
+    if not data:
+        raise reader.Unreadable("No picture was received. Capture again.")
+    exif_orientation = None
+    orig_mode = None
+    img = None
+    try:
+        pil = Image.open(io.BytesIO(data))
+        orig_mode = pil.mode
+        exif = pil.getexif()
+        exif_orientation = exif.get(274) if exif else None
+        pil = ImageOps.exif_transpose(pil)
+        if pil.mode != "RGB":
+            pil = pil.convert("RGB")
+        img = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+    except Exception:
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+
     if img is None:
         raise reader.Unreadable("No picture was received. Capture again.")
-    side = max(img.shape[:2])
+
+    h, w = img.shape[:2]
+    ch = img.shape[2] if img.ndim == 3 else 1
+    logger.info(
+        "Decoded %s: %dx%d channels=%d mode=%s exif_orientation=%s",
+        source, w, h, ch, orig_mode, exif_orientation,
+    )
+    side = max(h, w)
     if side > 1280:
         img = cv2.resize(img, None, fx=1280 / side, fy=1280 / side)
     return img
+
+
+def decode(upload):
+    data = upload.read() if upload else b""
+    return _decode_bytes(data, source=getattr(upload, "filename", "upload") or "upload")
 
 
 def decode_request_image():
@@ -57,13 +90,7 @@ def decode_request_image():
             raw = base64.b64decode(b64)
         except Exception as exc:
             raise reader.Unreadable("Invalid image data.") from exc
-        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-        if img is None:
-            raise reader.Unreadable("No picture was received. Capture again.")
-        side = max(img.shape[:2])
-        if side > 1280:
-            img = cv2.resize(img, None, fx=1280 / side, fy=1280 / side)
-        return img
+        return _decode_bytes(raw, source="base64")
     raise reader.Unreadable("No picture was received. Capture again.")
 
 
@@ -604,23 +631,29 @@ def create_app(pin=None):
         except reader.Unreadable as exc:
             return jsonify({"status": "UNCLEAR", "confidence": 0.0, "message": str(exc)}), 400
         cal = db.get_active_calibration()
-        result = reader.read_detailed(img, cal)
         assessment_id = request.form.get("assessment_id", type=int)
-        if assessment_id and result.get("status") == "OK":
-            assessment = db.query_one("SELECT * FROM abacus_assessments WHERE id=?", (assessment_id,))
-            if assessment:
-                expected = json.loads(assessment["expected_configuration"])
-                detected = {
-                    place: {
-                        "upper": result["beads"][place]["upper"],
-                        "lower": result["beads"][place]["lower"],
-                        "digit": result["beads"][place]["digit"],
-                    }
-                    for place in config.PLACES
+        assessment = db.query_one("SELECT * FROM abacus_assessments WHERE id=?", (assessment_id,)) if assessment_id else None
+        expected = json.loads(assessment["expected_configuration"]) if assessment else None
+        num_rods = len(expected) if expected else 3
+        result = reader.read_detailed(img, cal, num_rods=num_rods)
+
+        ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        if ok:
+            result["uploaded_image"] = "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+        if expected and result.get("status") == "OK":
+            detected = {
+                place: {
+                    "upper": result["beads"][place]["upper"],
+                    "lower": result["beads"][place]["lower"],
+                    "digit": result["beads"][place]["digit"],
                 }
-                result["expected"] = expected
-                result["detected"] = detected
-                result["verification"] = abacus_engine.verify_configuration(expected, detected)
+                for place in expected.keys()
+                if place in result["beads"]
+            }
+            result["expected"] = expected
+            result["detected"] = detected
+            result["verification"] = abacus_engine.verify_configuration(expected, detected)
         return jsonify(result)
 
     @app.route("/api/verify", methods=["POST"])
@@ -666,12 +699,19 @@ def create_app(pin=None):
         expected = json.loads(assessment["expected_configuration"])
         cal = db.get_active_calibration()
         vision = reader.read_detailed(img, cal, num_rods=len(expected))
+        ok_enc, enc_buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        uploaded_preview = (
+            "data:image/jpeg;base64," + base64.b64encode(enc_buf.tobytes()).decode("ascii")
+            if ok_enc else None
+        )
         if vision["status"] != "OK":
             return jsonify({
                 "status": "UNCLEAR",
                 "confidence": vision.get("confidence", 0.0),
                 "message": vision.get("message", reader.UNCLEAR_MESSAGE),
                 "reason": vision.get("reason", ""),
+                "uploaded_image": uploaded_preview,
+                "debug_image": vision.get("debug_image"),
             }), 200
 
         detected = {
@@ -700,6 +740,8 @@ def create_app(pin=None):
             "expected": expected,
             "detected": detected,
             "verification": verification,
+            "uploaded_image": uploaded_preview,
+            "debug_image": vision.get("debug_image"),
         })
 
     @app.route("/api/reference-abacus/<int:value>.png")

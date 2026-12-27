@@ -348,6 +348,7 @@ def test_infinite_digit_sums_supported(client):
     })
     assert r.status_code == 201
     assert r.get_json()["answer"] == 54321
+
     assert client.get("/student/dashboard").status_code == 200
     aid = None
     assert client.get(f"/student/solve/{aid}").status_code == 200
@@ -516,4 +517,51 @@ def test_infinite_digit_sums_supported(client):
     })
     assert r.status_code == 201
     assert r.get_json()["answer"] == 54321
+
+
+def test_real_uploaded_soroban_photograph_and_debug_image(client):
+    ref_path = os.path.join(os.path.dirname(__file__), "..", "frontend", "static", "reference_soroban.jpg")
+    img = cv2.imread(ref_path)
+    assert img is not None
+
+    res = reader.read_detailed(img, num_rods=3)
+    assert res["status"] == "OK"
+    assert res["frame_detected"] is True
+    assert res["digits"] == [0, 0, 0]
+    for place in ("hundreds", "tens", "ones"):
+        assert res["beads"][place]["upper_total"] == 1
+        assert res["beads"][place]["lower_total"] == 4
+    assert res["debug_image"].startswith("data:image/jpeg;base64,")
+
+    csrf = teacher_login(client)
+    with open(ref_path, "rb") as fh:
+        resp = client.post(
+            "/api/vision/detect",
+            headers={"X-CSRF-Token": csrf},
+            content_type="multipart/form-data",
+            data={"photo": (io.BytesIO(fh.read()), "reference_soroban.jpg")},
+        )
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["status"] == "OK"
+    assert body["digits"] == [0, 0, 0]
+    assert body["uploaded_image"].startswith("data:image/jpeg;base64,")
+    assert body["debug_image"].startswith("data:image/jpeg;base64,")
+
+
+def test_exif_orientation_decoding():
+    from PIL import Image
+    import app as backend_app
+
+    # Landscape 200x100 image tagged with EXIF Orientation 6 (Rotate 90 CW -> 100x200 portrait)
+    pil_img = Image.new("RGB", (200, 100), color=(255, 120, 40))
+    exif = pil_img.getexif()
+    exif[274] = 6
+    buf = io.BytesIO()
+    pil_img.save(buf, format="JPEG", exif=exif)
+
+    decoded = backend_app._decode_bytes(buf.getvalue(), source="exif_test.jpg")
+    h, w = decoded.shape[:2]
+    assert h == 200 and w == 100
+
 

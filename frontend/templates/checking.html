@@ -56,6 +56,16 @@
         <div id="t-detected-svg"></div>
       </div>
     </div>
+    <div id="t-images-wrap" class="grid-2 hidden" style="margin-top:16px;">
+      <div>
+        <h4>Exact Uploaded Image</h4>
+        <img id="t-uploaded-img" alt="Uploaded abacus" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
+      </div>
+      <div>
+        <h4>CV Detection Debug Overlay</h4>
+        <img id="t-debug-img" alt="Debug overlay" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
+      </div>
+    </div>
   </div>
 </div>
 
@@ -174,7 +184,20 @@ async function analyzeTeacherPhotoFile(file) {
 
   const wrap = document.getElementById('t-upload-result-wrap');
   const box = document.getElementById('t-upload-result');
+  const imgWrap = document.getElementById('t-images-wrap');
+  const upImg = document.getElementById('t-uploaded-img');
+  const dbgImg = document.getElementById('t-debug-img');
   wrap.classList.remove('hidden');
+
+  if (det.uploaded_image || det.debug_image) {
+    imgWrap.classList.remove('hidden');
+    upImg.src = det.uploaded_image || '';
+    upImg.style.display = det.uploaded_image ? 'block' : 'none';
+    dbgImg.src = det.debug_image || '';
+    dbgImg.style.display = det.debug_image ? 'block' : 'none';
+  } else {
+    imgWrap.classList.add('hidden');
+  }
 
   if (det.status !== 'OK' || !det.verification) {
     box.className = 'big unclear';

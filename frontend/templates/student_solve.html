@@ -67,6 +67,16 @@
       <div id="result-detected-svg"></div>
     </div>
   </div>
+  <div id="result-images-wrap" class="grid-2 hidden" style="margin-top:16px;">
+    <div>
+      <h4>Exact Uploaded Image</h4>
+      <img id="result-uploaded-img" alt="Uploaded abacus" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
+    </div>
+    <div>
+      <h4>CV Detection Debug Overlay</h4>
+      <img id="result-debug-img" alt="Debug overlay" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
+    </div>
+  </div>
 </div>
 
 <!-- 13-Rod Physical Abacus Rules -->
@@ -266,7 +276,20 @@ function showResult(data) {
   const card = document.getElementById('result-card');
   const banner = document.getElementById('result-banner');
   const details = document.getElementById('result-details');
+  const imgWrap = document.getElementById('result-images-wrap');
+  const upImg = document.getElementById('result-uploaded-img');
+  const dbgImg = document.getElementById('result-debug-img');
   card.classList.remove('hidden');
+
+  if (data.uploaded_image || data.debug_image) {
+    imgWrap.classList.remove('hidden');
+    upImg.src = data.uploaded_image || '';
+    upImg.style.display = data.uploaded_image ? 'block' : 'none';
+    dbgImg.src = data.debug_image || '';
+    dbgImg.style.display = data.debug_image ? 'block' : 'none';
+  } else {
+    imgWrap.classList.add('hidden');
+  }
 
   if (data.status === 'UNCLEAR') {
     banner.className = 'big unclear';
