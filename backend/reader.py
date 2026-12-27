@@ -330,44 +330,50 @@ def segment_orange_beads_hsv_lab(board, relax_dark=False, return_parts=False):
 
 
 def _find_bar_13rod(board, mask):
-    """Locate the horizontal reckoning bar by finding the strongest contiguous dark non-bead band."""
+    """Locate the horizontal reckoning bar using Sobel-Y edges, low interior Sobel-X, and non-bead darkness."""
     bh, bw = board.shape[:2]
-    hsv = cv2.cvtColor(board, cv2.COLOR_BGR2HSV)
-    s = hsv[:, :, 1]
-    v = hsv[:, :, 2]
+    grey = cv2.cvtColor(board, cv2.COLOR_BGR2GRAY)
+    v = cv2.cvtColor(board, cv2.COLOR_BGR2HSV)[:, :, 2]
+    sy = np.abs(cv2.Sobel(grey, cv2.CV_64F, 0, 1, ksize=3))
+    sx = np.abs(cv2.Sobel(grey, cv2.CV_64F, 1, 0, ksize=3))
 
     top = max(10, int(0.16 * bh))
-    bottom = min(bh - 20, int(0.54 * bh))
+    bot = min(bh - 20, int(0.54 * bh))
     margin = max(12, int(0.05 * bw))
 
-    v_slice = v[top:bottom, margin:-margin]
-    s_slice = s[top:bottom, margin:-margin]
-    m_slice = mask[top:bottom, margin:-margin]
+    non_bead = (mask[:, margin:-margin] == 0)
+    row_sy = np.array([
+        (sy[y, margin:-margin][non_bead[y]].mean() if non_bead[y].any() else 0.0)
+        for y in range(bh)
+    ])
+    row_sx = sx[:, margin:-margin].mean(axis=1)
 
-    # Reckoning bar is dark AND low-saturation AND not orange bead pixels
-    row_score = ((v_slice < 110) & (s_slice < 115) & (m_slice == 0)).mean(axis=1)
-    active = row_score > 0.52
+    min_h = max(6, int(round(0.025 * bh)))
+    max_h = max(min_h + 4, int(round(0.14 * bh)))
+    best_s = -1.0
+    best_bar = None
 
-    best_run = None
-    best_weight = -1.0
-    pos = 0
-    for is_bar, grp in groupby(active.tolist()):
-        length = len(list(grp))
-        if is_bar and 5 <= length <= 44:
-            y1 = top + pos
-            y2 = y1 + length
-            above_beads = (mask[max(0, y1 - 45):y1, margin:-margin] > 0).mean() if y1 > 5 else 0.0
-            below_beads = (mask[y2:min(bh, y2 + 60), margin:-margin] > 0).mean() if y2 < bh - 5 else 0.0
-            weight = float(row_score[pos:pos + length].sum()) * (1.0 + (1.0 if above_beads > 0.03 and below_beads > 0.03 else 0.0))
-            if weight > best_weight:
-                best_weight = weight
-                best_run = (y1, y2)
-        pos += length
+    for y1 in range(top, bot - min_h):
+        for y2 in range(y1 + min_h, min(bot, y1 + max_h)):
+            if (mask[y1:y2, margin:-margin] > 0).mean() > 0.14:
+                continue
+            if (v[y1:y2, margin:-margin] < 125).mean() < 0.68:
+                continue
+            above = (mask[4:y1, margin:-margin] > 0).mean() if y1 > 4 else 0.0
+            below = (mask[y2:bh - 4, margin:-margin] > 0).mean() if y2 < bh - 4 else 0.0
+            if above < 0.02 or below < 0.02:
+                continue
+            edge_s = float(row_sy[max(0, y1 - 1):min(bh, y1 + 2)].max() + row_sy[max(0, y2 - 1):min(bh, y2 + 2)].max())
+            interior_sx = float(row_sx[y1 + 2:y2 - 2].mean()) if (y2 - y1) > 5 else 20.0
+            score = edge_s / (10.0 + interior_sx)
+            if score > best_s:
+                best_s = score
+                best_bar = (y1, y2)
 
-    if best_run is None:
-        logger.warning("13-rod reckoning bar not found in rows %d..%d.", top, bottom)
+    if best_bar is None:
+        logger.warning("13-rod reckoning bar not found in rows %d..%d.", top, bot)
         raise Unreadable("Reckoning bar could not be identified clearly.")
-    return best_run
+    return best_bar
 
 
 def _nms_boxes(boxes, iou_thresh=0.35, min_dy=None):
@@ -466,7 +472,7 @@ def _detect_rods_auto(board, mask, bar):
                 offsets.append(cx - idx * spacing)
             x0 = float(np.median(offsets))
             grid = [x0 + i * spacing for i in range(n_rods)]
-            if grid[0] < 6 or grid[-1] > bw - 6:
+            if grid[0] < 2 or grid[-1] > bw - 2:
                 continue
             errs = [min(abs(cx - gx) for gx in grid) for cx in cxs]
             err = float(np.median(errs))
@@ -800,7 +806,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
             "value": val if valid else "unclear",
         })
 
-    center_idx = 6 if n_rods >= 7 else (n_rods - 1)
+    center_idx = (n_rods // 2) if n_rods >= 7 else (n_rods - 1)
     start_idx = max(0, center_idx - num_rods + 1)
     target_indices = list(range(start_idx, center_idx + 1))
     target_xs = [all_rod_x[i] for i in target_indices]
