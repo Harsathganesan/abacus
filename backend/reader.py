@@ -230,14 +230,20 @@ def read_detailed(img, calibration=None):
     cal = abacus_engine.normalize_calibration(calibration)
     try:
         sharpness = check_sharpness(img, cal["min_sharpness"])
-        if cal.get("frame_bounds") is not None:
-            corners = order_corners(np.float32(cal["frame_bounds"]))
-        else:
-            corners = find_frame(img)
-
-        if cal.get("perspective_correction", True):
-            board = rectify(img, corners, cal["width"], cal["height"])
-        else:
+        frame_found = True
+        try:
+            if cal.get("frame_bounds") is not None:
+                corners = order_corners(np.float32(cal["frame_bounds"]))
+            else:
+                corners = find_frame(img)
+            if cal.get("perspective_correction", True):
+                board = rectify(img, corners, cal["width"], cal["height"])
+            else:
+                board = cv2.resize(img, (cal["width"], cal["height"]))
+        except Unreadable:
+            # Fallback for tightly-cropped or digital abacus screenshots
+            frame_found = False
+            corners = np.float32([[0, 0], [img.shape[1], 0], [img.shape[1], img.shape[0]], [0, img.shape[0]]])
             board = cv2.resize(img, (cal["width"], cal["height"]))
 
         bar = find_bar(board, cal["bar_range"])
@@ -269,7 +275,7 @@ def read_detailed(img, calibration=None):
             "status": "OK",
             "confidence": overall_conf,
             "sharpness": round(sharpness, 2),
-            "frame_detected": True,
+            "frame_detected": frame_found,
             "frame_corners": corners.tolist(),
             "bar_row": list(bar),
             "rod_x": list(cal["rod_x"]),

@@ -42,11 +42,11 @@ DEFAULT_CALIBRATION = {
     "bead_w": 96,
     "frame_bounds": None,
     "perspective_correction": True,
-    "min_sharpness": MIN_SHARPNESS,
+    "min_sharpness": 8.0,
     "saturation_min": SATURATION,
     "value_min": VALUE,
     "hsv_lower": [0, SATURATION, VALUE],
     "hsv_upper": [180, 255, 255],
     "use_adaptive_color": False,
-    "confidence_threshold": 0.65,
+    "confidence_threshold": 0.50,
 }

@@ -278,7 +278,13 @@ def test_calibration_api_roundtrip(client):
 
     reset = client.post("/api/calibration", headers=hdrs, json={"reset": True})
     assert reset.status_code == 200
-    assert reset.get_json()["calibration"]["min_sharpness"] == 40.0
+    assert reset.get_json()["calibration"]["min_sharpness"] == 8.0
+
+
+def test_cv_reads_digital_abacus_directly():
+    res = reader.read_detailed(synth.abacus(247))
+    assert res["status"] == "OK"
+    assert res["digits"] == [2, 4, 7]
 
 
 def test_unified_login_auto_sum_assign_all_and_students_module(client):
