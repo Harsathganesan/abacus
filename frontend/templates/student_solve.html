@@ -33,6 +33,7 @@
   </div>
 
   <p id="solve-error" class="notice hidden" style="margin-top:10px;"></p>
+  <p id="solve-success" class="big good hidden" style="margin-top:10px;"></p>
 
   <!-- Camera Capture Area (opens when clicking Open Camera) -->
   <div id="camera-panel" class="hidden" style="margin-top:16px;padding-top:14px;border-top:1px solid #ece3e3;">
@@ -103,12 +104,26 @@ const captureBtn = document.getElementById('capture-btn');
 const camPanel = document.getElementById('camera-panel');
 const camStatus = document.getElementById('cam-status');
 const errEl = document.getElementById('solve-error');
+const okEl = document.getElementById('solve-success');
 
 function showErr(msg) {
   if (!msg) { errEl.classList.add('hidden'); errEl.textContent = ''; return; }
   errEl.textContent = msg;
   errEl.classList.remove('hidden');
 }
+
+function showOk(msg) {
+  if (!msg) { okEl.classList.add('hidden'); okEl.textContent = ''; return; }
+  okEl.textContent = msg;
+  okEl.classList.remove('hidden');
+}
+
+document.getElementById('upload-photo').addEventListener('change', (e) => {
+  showErr('');
+  if (e.target.files[0]) {
+    showOk('Image uploaded! Click "Verify & Submit" to send to your teacher.');
+  }
+});
 
 async function startCamera() {
   showErr('');
@@ -177,6 +192,7 @@ document.getElementById('submit-solve-btn').addEventListener('click', () => {
 
 async function submitBlob(blob) {
   showErr('');
+  showOk('');
   const fd = new FormData();
   fd.append('assessment_id', assessmentId);
   if (assignmentId) fd.append('assignment_id', assignmentId);
@@ -189,6 +205,9 @@ async function submitBlob(blob) {
     method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
   });
   const data = await res.json();
+  if (res.ok && data.status === 'VERIFIED') {
+    showOk('Uploaded successfully! Your abacus work has been submitted to your teacher.');
+  }
   showResult(data);
 }
 
