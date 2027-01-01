@@ -14,7 +14,7 @@
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
     <div>
       <h2 style="margin:0;">Virtual Abacus</h2>
-      <p style="color:#555;margin:4px 0 0;">Tap or click beads to move them to the center bar, then click <b>Submit</b>.</p>
+      <p style="color:#555;margin:4px 0 0;">Tap or slide beads to move them smoothly to the center bar, then click <b>Submit</b>.</p>
     </div>
     <button type="button" id="reset-beads-btn" class="plain">Reset Beads</button>
   </div>
@@ -35,36 +35,22 @@
   <p id="solve-success" class="big good hidden" style="margin-top:10px;"></p>
 </div>
 
-<div class="card">
-  <h3 style="margin-top:0;color:#8e0000;">How to Use the Virtual Abacus</h3>
-  <ul style="margin:0;padding-left:20px;line-height:1.75;color:#334155;">
-    <li><b>Upper Bead (Value = 5):</b> Tap to push <b>DOWN</b> to the black center bar to activate, or tap again to move it back up.</li>
-    <li><b>Lower Beads (Value = 1 each):</b> Tap any lower bead to push it (and the beads above it) <b>UP</b> to the center bar.</li>
-    <li><b>Submit:</b> Once your beads match your answer, click <b>Submit</b> to send your work to your teacher.</li>
-  </ul>
-</div>
-
-{% if attempts %}
-<div class="card">
-  <h3 style="margin-top:0;">Previous Submissions</h3>
-  <table>
-    <tr><th>Attempt</th><th>Status</th><th>Date</th></tr>
-    {% for at in attempts %}
-    <tr>
-      <td>#{{ at.attempt_number }}</td>
-      <td><span class="badge">Submitted to Teacher</span></td>
-      <td>{{ at.created_at.split(' ')[0] if at.created_at else '-' }}</td>
-    </tr>
-    {% endfor %}
-  </table>
-</div>
-{% endif %}
-
 <div id="solve-context"
      data-assessment-id="{{ assessment.id }}"
      data-assignment-id="{{ assignment_id or '' }}"
      data-student-id="{{ student_id }}"
      data-places='{{ place_names | tojson }}'></div>
+
+<style>
+.v-bead {
+  cursor: pointer;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.v-bead:hover polygon.bead-body {
+  filter: brightness(1.08);
+}
+</style>
 
 <script>
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -96,29 +82,47 @@ function formatPlace(p) {
   return p.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
-function renderInteractiveAbacus() {
+const rodSpacing = 94;
+const padX = 28;
+const frameTop = 26;
+const frameH = 228;
+const barY = 92;
+const beadW = 62;
+const beadH = 24;
+
+function buildVirtualAbacusOnce() {
   const box = document.getElementById('virtual-abacus-box');
   const rodCount = places.length;
-  const rodSpacing = 92;
-  const padX = 28;
-  const W = Math.max(320, padX * 2 + rodCount * rodSpacing);
-  const H = 290;
-  const frameTop = 26;
-  const frameH = 225;
-  const barY = 92;
-  const beadW = 60;
-  const beadH = 24;
+  const W = Math.max(360, padX * 2 + rodCount * rodSpacing);
+  const H = 294;
 
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${Math.max(460, W)}px;display:block;margin:auto;user-select:none;touch-action:manipulation;" xmlns="http://www.w3.org/2000/svg">`;
-  svg += `<rect x="${padX}" y="${frameTop}" width="${W - padX * 2}" height="${frameH}" rx="10" fill="#ffffff" stroke="#181818" stroke-width="11"/>`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${Math.max(480, W)}px;display:block;margin:auto;user-select:none;touch-action:manipulation;" xmlns="http://www.w3.org/2000/svg">`;
+  svg += `<defs>
+    <linearGradient id="beadActiveGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f28c38"/>
+      <stop offset="50%" stop-color="#d66418"/>
+      <stop offset="100%" stop-color="#9e3f06"/>
+    </linearGradient>
+    <linearGradient id="beadRestGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f4a666"/>
+      <stop offset="55%" stop-color="#df7c35"/>
+      <stop offset="100%" stop-color="#b45414"/>
+    </linearGradient>
+    <linearGradient id="rodGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#c9b08a"/>
+      <stop offset="50%" stop-color="#efe0c6"/>
+      <stop offset="100%" stop-color="#bfa47c"/>
+    </linearGradient>
+  </defs>`;
+
+  svg += `<rect x="${padX}" y="${frameTop}" width="${W - padX * 2}" height="${frameH}" rx="10" fill="#fafafa" stroke="#181818" stroke-width="11"/>`;
 
   places.forEach((place, i) => {
     const rx = padX + rodSpacing * (i + 0.5);
-    svg += `<line x1="${rx}" y1="${frameTop + 5}" x2="${rx}" y2="${frameTop + frameH - 5}" stroke="#e6d3b3" stroke-width="7"/>`;
+    svg += `<rect x="${rx - 3.5}" y="${frameTop + 5}" width="7" height="${frameH - 10}" fill="url(#rodGrad)"/>`;
   });
 
-  // Center reckoning bar with red unit dot on Ones (rightmost rod)
-  svg += `<rect x="${padX + 4}" y="${barY}" width="${W - padX * 2 - 8}" height="12" fill="#141414"/>`;
+  svg += `<rect x="${padX + 4}" y="${barY}" width="${W - padX * 2 - 8}" height="12" fill="#161616"/>`;
   places.forEach((place, i) => {
     if (place === 'ones' || (places.length - 1 - i) % 3 === 0) {
       const rx = padX + rodSpacing * (i + 0.5);
@@ -126,41 +130,29 @@ function renderInteractiveAbacus() {
     }
   });
 
-  const drawBead = (cx, cy, active, attrs) => {
-    const hw = beadW / 2;
-    const hh = beadH / 2;
-    const pts = `${cx - hw},${cy} ${cx - hw * 0.52},${cy - hh} ${cx + hw * 0.52},${cy - hh} ${cx + hw},${cy} ${cx + hw * 0.52},${cy + hh} ${cx - hw * 0.52},${cy + hh}`;
-    const fill = active ? '#d96b1f' : '#e58f4f';
-    const stroke = active ? '#4a2104' : '#7a3e12';
-    const sw = active ? 2.2 : 1.3;
-    const opacity = active ? '1' : '0.78';
-    return `<polygon points="${pts}" fill="${fill}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer;" ${attrs}/>`;
-  };
+  const hw = beadW / 2;
+  const hh = beadH / 2;
+  const pts = `${-hw},0 ${-hw * 0.52},${-hh} ${hw * 0.52},${-hh} ${hw},0 ${hw * 0.52},${hh} ${-hw * 0.52},${hh}`;
+
+  const beadGroup = (cx, attrs) => `
+    <g class="v-bead" ${attrs} data-cx="${cx}">
+      <polygon class="bead-body" points="${pts}" fill="url(#beadRestGrad)" stroke="#5c2805" stroke-width="1.5"/>
+      <line x1="${-hw * 0.42}" y1="${-hh * 0.45}" x2="${hw * 0.42}" y2="${-hh * 0.45}" stroke="rgba(255,255,255,0.45)" stroke-width="1.6" stroke-linecap="round"/>
+    </g>`;
 
   places.forEach((place, i) => {
     const rx = padX + rodSpacing * (i + 0.5);
-    const rod = state[place];
-
-    // Upper bead (active = pushed DOWN touching bar)
-    const upperY = rod.upper ? (barY - beadH / 2 - 2) : (frameTop + 18);
-    svg += drawBead(rx, upperY, Boolean(rod.upper), `data-place="${place}" data-kind="upper"`);
-
-    // 4 Lower beads (active = pushed UP touching bar)
+    svg += beadGroup(rx, `data-place="${place}" data-kind="upper"`);
     for (let b = 0; b < 4; b++) {
-      const active = b < rod.lower;
-      const ly = active
-        ? (barY + 12 + beadH / 2 + 2 + b * (beadH + 2))
-        : (frameTop + frameH - 18 - (3 - b) * (beadH + 2));
-      svg += drawBead(rx, ly, active, `data-place="${place}" data-kind="lower" data-idx="${b}"`);
+      svg += beadGroup(rx, `data-place="${place}" data-kind="lower" data-idx="${b}"`);
     }
-
     svg += `<text x="${rx}" y="${frameTop + frameH + 22}" text-anchor="middle" font-size="13" font-weight="700" fill="#1f2937">${formatPlace(place)}</text>`;
   });
 
   svg += `</svg>`;
   box.innerHTML = svg;
 
-  box.querySelectorAll('polygon[data-place]').forEach(el => {
+  box.querySelectorAll('.v-bead').forEach(el => {
     el.addEventListener('click', () => {
       const place = el.dataset.place;
       const kind = el.dataset.kind;
@@ -168,17 +160,43 @@ function renderInteractiveAbacus() {
         state[place].upper = state[place].upper ? 0 : 1;
       } else {
         const idx = Number(el.dataset.idx);
-        // If clicked bead is active, deactivate it and beads below; else activate it and beads above
         state[place].lower = (idx < state[place].lower) ? idx : (idx + 1);
       }
-      renderInteractiveAbacus();
+      updateBeadPositions();
     });
+  });
+
+  updateBeadPositions();
+}
+
+function updateBeadPositions() {
+  const box = document.getElementById('virtual-abacus-box');
+  box.querySelectorAll('.v-bead').forEach(el => {
+    const place = el.dataset.place;
+    const kind = el.dataset.kind;
+    const cx = Number(el.dataset.cx);
+    const rod = state[place];
+    let cy;
+    let active;
+    if (kind === 'upper') {
+      active = Boolean(rod.upper);
+      cy = active ? (barY - beadH / 2 - 1) : (frameTop + 18);
+    } else {
+      const b = Number(el.dataset.idx);
+      active = b < rod.lower;
+      cy = active
+        ? (barY + 12 + beadH / 2 + 1 + b * (beadH + 2))
+        : (frameTop + frameH - 18 - (3 - b) * (beadH + 2));
+    }
+    el.style.transform = `translate(${cx}px, ${cy}px)`;
+    const poly = el.querySelector('polygon.bead-body');
+    if (poly) poly.setAttribute('fill', active ? 'url(#beadActiveGrad)' : 'url(#beadRestGrad)');
   });
 }
 
 document.getElementById('reset-beads-btn').addEventListener('click', () => {
   places.forEach(p => { state[p] = { upper: 0, lower: 0 }; });
-  renderInteractiveAbacus();
+  updateBeadPositions();
 });
 
 document.getElementById('submit-solve-btn').addEventListener('click', async () => {
@@ -218,6 +236,6 @@ document.getElementById('submit-solve-btn').addEventListener('click', async () =
   }
 });
 
-renderInteractiveAbacus();
+buildVirtualAbacusOnce();
 </script>
 {% endblock %}
