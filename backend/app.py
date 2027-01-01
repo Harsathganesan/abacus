@@ -180,6 +180,14 @@ def create_app(pin=None):
 
     app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
 
+    @app.exception_handler(Exception)
+    async def _unhandled_exception_handler(raw_request: Request, exc: Exception):
+        logger.exception("Unhandled error on %s", raw_request.url.path)
+        return JSONResponse(
+            content={"error": str(exc), "type": type(exc).__name__, "path": raw_request.url.path},
+            status_code=500,
+        )
+
     app.add_middleware(
         SessionMiddleware,
         secret_key=os.environ.get("SECRET_KEY") or "abacus-assessment-session-key-v1",

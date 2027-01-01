@@ -7,7 +7,7 @@ import secrets
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 _ctx_var: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("req_ctx", default=None)
@@ -179,11 +179,9 @@ def make_render_template(templates: Jinja2Templates):
     def render_template(template_name: str, **context):
         ctx = _ctx_var.get()
         raw_req = ctx["request"]
-        return templates.TemplateResponse(
-            raw_req,
-            template_name,
-            {"session": session, **context},
-        )
+        tmpl = templates.get_template(template_name)
+        html = tmpl.render({"request": raw_req, "session": session, **context})
+        return HTMLResponse(content=html)
     return render_template
 
 
