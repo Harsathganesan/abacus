@@ -20,6 +20,7 @@ def train(epochs=100, imgsz=640, batch=8, base_model="yolo11n-seg.pt"):
             "Add annotated Soroban images (split by capture session) before running training."
         )
     try:
+        # pyrefly: ignore[missing-import]
         from ultralytics import YOLO
     except ImportError as exc:
         raise RuntimeError("Install 'ultralytics' to train the custom abacus YOLO segmentation model.") from exc

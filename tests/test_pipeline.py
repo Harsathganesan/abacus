@@ -164,6 +164,7 @@ def test_reconstruct_api_on_real_and_synthetic_photos():
 def test_flask_model_status_analyze_and_live_frame():
     import io
     import re
+    # pyrefly: ignore[missing-import]
     import cv2
     # pyrefly: ignore[missing-import]
     import app as backend_app
@@ -210,6 +211,7 @@ def test_flask_model_status_analyze_and_live_frame():
 
 
 def test_yolo_5class_segmentation_dataset_and_config():
+    # pyrefly: ignore[missing-import]
     import yolo_detector
 
     assert yolo_detector.YOLO_CLASSES == ["upper_bead", "lower_bead", "rod", "center_bar", "frame"]
@@ -280,6 +282,7 @@ def test_reconstruct_api_on_real_and_synthetic_photos():
 def test_flask_model_status_analyze_and_live_frame():
     import io
     import re
+    # pyrefly: ignore[missing-import]
     import cv2
     # pyrefly: ignore[missing-import]
     import app as backend_app
@@ -326,6 +329,7 @@ def test_flask_model_status_analyze_and_live_frame():
 
 
 def test_yolo_5class_segmentation_dataset_and_config():
+    # pyrefly: ignore[missing-import]
     import yolo_detector
 
     assert yolo_detector.YOLO_CLASSES == ["upper_bead", "lower_bead", "rod", "center_bar", "frame"]

@@ -1,11 +1,11 @@
 path: G:/Projects/abacus/yolo_dataset
 train: images/train
 val: images/val
+test: images/test
 nc: 5
 names:
-  0: abacus_board
-  1: abacus_rods
-  2: upper_beads
-  3: lower_beads
-  4: reckoning_bar
-
+  0: upper_bead
+  1: lower_bead
+  2: rod
+  3: center_bar
+  4: frame

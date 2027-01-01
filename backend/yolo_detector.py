@@ -2,6 +2,7 @@
 import logging
 import os
 
+# pyrefly: ignore[missing-import]
 import cv2
 
 import config
@@ -55,6 +56,7 @@ def get_model_status(weights_path=DEFAULT_WEIGHTS_PATH):
         resolved_path = LEGACY_WEIGHTS_PATH
     weights_exists = os.path.isfile(resolved_path)
     try:
+        # pyrefly: ignore[missing-import]
         import ultralytics  # noqa: F401
         ultralytics_installed = True
     except ImportError:
@@ -86,6 +88,7 @@ def load_yolo_model(weights_path=DEFAULT_WEIGHTS_PATH):
     if not status["model_loaded"]:
         logger.info("Custom abacus YOLO model not trained yet (%s); using OpenCV baseline.", status["model_status"])
         return None
+    # pyrefly: ignore[missing-import]
     from ultralytics import YOLO
     return YOLO(weights_path)
 
