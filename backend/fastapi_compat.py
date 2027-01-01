@@ -6,8 +6,11 @@ import os
 import secrets
 from typing import Any, Dict, Optional
 
+# pyrefly: ignore[missing-import]
 from fastapi import HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+# pyrefly: ignore[missing-import]
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+# pyrefly: ignore[missing-import]
 from fastapi.templating import Jinja2Templates
 
 _ctx_var: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("req_ctx", default=None)
@@ -206,6 +209,7 @@ class _CompatResponse:
 
 class _CompatTestClient:
     def __init__(self, fastapi_app):
+        # pyrefly: ignore[missing-import]
         from fastapi.testclient import TestClient
         self._client = TestClient(fastapi_app)
 
