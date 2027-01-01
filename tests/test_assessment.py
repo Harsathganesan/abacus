@@ -1,6 +1,4 @@
 """Comprehensive tests for abacus verification engine, CV pipeline, and APIs."""
-import _pytest.cacheprovider
-from _pytest import cacheprovider
 import io
 import os
 import re
@@ -12,8 +10,11 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "backend"))
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
 
+# pyrefly: ignore[missing-import]
 import cv2
+# pyrefly: ignore[missing-import]
 import numpy as np
+# pyrefly: ignore[missing-import]
 import pytest
 
 # pyrefly: ignore[missing-import]
@@ -573,6 +574,7 @@ def test_real_uploaded_soroban_photograph_and_debug_image(client):
 
 
 def test_exif_orientation_decoding():
+    # pyrefly: ignore[missing-import]
     from PIL import Image
     import app as backend_app
 
