@@ -161,6 +161,69 @@ def test_reconstruct_api_on_real_and_synthetic_photos():
     assert rec_ok["verification_status"] == "CORRECT"
 
 
+def test_flask_model_status_analyze_and_live_frame():
+    import io
+    import re
+    import cv2
+    # pyrefly: ignore[missing-import]
+    import app as backend_app
+    # pyrefly: ignore[missing-import]
+    import synth
+
+    fl = backend_app.create_app()
+    cl = fl.test_client()
+    html = cl.get("/").get_data(as_text=True)
+    csrf = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+    ms = cl.get("/api/abacus/model-status")
+    assert ms.status_code == 200
+    ms_json = ms.get_json()
+    assert ms_json["classes"] == ["upper_bead", "lower_bead", "rod", "center_bar", "frame"]
+    assert "model_version" in ms_json
+    assert "segmentation" in ms_json
+
+    ok, buf = cv2.imencode(".png", synth.soroban_13rod(247))
+    assert ok
+    an = cl.post(
+        "/api/abacus/analyze",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"expected_answer": "247", "photo": (io.BytesIO(buf.tobytes()), "s247.png")},
+    )
+    assert an.status_code == 200
+    an_json = an.get_json()
+    assert an_json["calculated_number"] == 247
+    assert an_json["verification_status"] == "CORRECT"
+    assert "model_version" in an_json
+
+    lf = cl.post(
+        "/api/abacus/live-frame",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"frame_id": "f42", "expected_answer": "247", "photo": (io.BytesIO(buf.tobytes()), "s247.png")},
+    )
+    assert lf.status_code == 200
+    lf_json = lf.get_json()
+    assert lf_json["frame_id"] == "f42"
+    assert lf_json["calculated_number"] == 247
+    assert "original_image" not in lf_json
+
+
+def test_yolo_5class_segmentation_dataset_and_config():
+    import yolo_detector
+
+    assert yolo_detector.YOLO_CLASSES == ["upper_bead", "lower_bead", "rod", "center_bar", "frame"]
+    yaml_path = yolo_detector.ensure_dataset_structure()
+    assert os.path.isfile(yaml_path)
+    for sub in ("images/train", "images/val", "images/test", "labels/train", "labels/val", "labels/test", "raw_sessions"):
+        assert os.path.isdir(os.path.join(yolo_detector.DATASET_DIR, sub))
+    with open(yaml_path, "r", encoding="utf-8") as fh:
+        txt = fh.read()
+    assert "test: images/test" in txt
+    assert "4: frame" in txt
+
+
+
 
 def test_reconstruct_api_on_real_and_synthetic_photos():
     import io
@@ -212,5 +275,68 @@ def test_reconstruct_api_on_real_and_synthetic_photos():
     assert rec_ok["status"] == "OK"
     assert rec_ok["calculated_number"] == 247
     assert rec_ok["verification_status"] == "CORRECT"
+
+
+def test_flask_model_status_analyze_and_live_frame():
+    import io
+    import re
+    import cv2
+    # pyrefly: ignore[missing-import]
+    import app as backend_app
+    # pyrefly: ignore[missing-import]
+    import synth
+
+    fl = backend_app.create_app()
+    cl = fl.test_client()
+    html = cl.get("/").get_data(as_text=True)
+    csrf = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+    ms = cl.get("/api/abacus/model-status")
+    assert ms.status_code == 200
+    ms_json = ms.get_json()
+    assert ms_json["classes"] == ["upper_bead", "lower_bead", "rod", "center_bar", "frame"]
+    assert "model_version" in ms_json
+    assert "segmentation" in ms_json
+
+    ok, buf = cv2.imencode(".png", synth.soroban_13rod(247))
+    assert ok
+    an = cl.post(
+        "/api/abacus/analyze",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"expected_answer": "247", "photo": (io.BytesIO(buf.tobytes()), "s247.png")},
+    )
+    assert an.status_code == 200
+    an_json = an.get_json()
+    assert an_json["calculated_number"] == 247
+    assert an_json["verification_status"] == "CORRECT"
+    assert "model_version" in an_json
+
+    lf = cl.post(
+        "/api/abacus/live-frame",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"frame_id": "f42", "expected_answer": "247", "photo": (io.BytesIO(buf.tobytes()), "s247.png")},
+    )
+    assert lf.status_code == 200
+    lf_json = lf.get_json()
+    assert lf_json["frame_id"] == "f42"
+    assert lf_json["calculated_number"] == 247
+    assert "original_image" not in lf_json
+
+
+def test_yolo_5class_segmentation_dataset_and_config():
+    import yolo_detector
+
+    assert yolo_detector.YOLO_CLASSES == ["upper_bead", "lower_bead", "rod", "center_bar", "frame"]
+    yaml_path = yolo_detector.ensure_dataset_structure()
+    assert os.path.isfile(yaml_path)
+    for sub in ("images/train", "images/val", "images/test", "labels/train", "labels/val", "labels/test", "raw_sessions"):
+        assert os.path.isdir(os.path.join(yolo_detector.DATASET_DIR, sub))
+    with open(yaml_path, "r", encoding="utf-8") as fh:
+        txt = fh.read()
+    assert "test: images/test" in txt
+    assert "4: frame" in txt
+
 
 

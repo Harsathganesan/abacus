@@ -1046,6 +1046,76 @@ def create_app(pin=None):
         except (TypeError, ValueError) as exc:
             return jsonify({"error": str(exc)}), 400
 
+    @app.route("/api/abacus/model-status", methods=["GET"])
+    def api_abacus_model_status():
+        from pipeline.beads import get_bead_model_status
+        yolo_st = yolo_detector.get_model_status()
+        seg_st = get_bead_model_status()
+        return jsonify({
+            **yolo_st,
+            "segmentation": seg_st,
+        })
+
+    @app.route("/api/abacus/analyze", methods=["POST"])
+    def api_abacus_analyze():
+        from pipeline.reconstruct import reconstruct_virtual_abacus
+        try:
+            img = decode_request_image()
+        except reader.Unreadable as exc:
+            return jsonify({"status": "UNCLEAR", "verification_status": "UNCLEAR", "message": str(exc)}), 400
+
+        expected_ans = request.form.get("expected_answer", type=int)
+        units_rod = request.form.get("units_rod", type=int)
+        units_idx = (units_rod - 1) if units_rod and units_rod >= 1 else None
+        model_info = yolo_detector.get_model_status()
+        try:
+            res = reconstruct_virtual_abacus(img, expected_answer=expected_ans, units_rod_idx=units_idx)
+            res["model_version"] = model_info["model_version"]
+            return jsonify(res)
+        except reader.Unreadable as exc:
+            return jsonify({
+                "status": "UNCLEAR",
+                "verification_status": "UNCLEAR",
+                "model_version": model_info["model_version"],
+                "detection_mode": model_info["detection_mode"],
+                "message": str(exc),
+            }), 200
+        except Exception as exc:
+            logger.exception("Error in /api/abacus/analyze")
+            return jsonify({"status": "UNCLEAR", "verification_status": "UNCLEAR", "message": str(exc)}), 500
+
+    @app.route("/api/abacus/live-frame", methods=["POST"])
+    def api_abacus_live_frame():
+        from pipeline.reconstruct import reconstruct_virtual_abacus
+        try:
+            img = decode_request_image()
+        except reader.Unreadable as exc:
+            return jsonify({"status": "UNCLEAR", "verification_status": "UNCLEAR", "message": str(exc)}), 400
+
+        frame_id = request.form.get("frame_id")
+        expected_ans = request.form.get("expected_answer", type=int)
+        units_rod = request.form.get("units_rod", type=int)
+        units_idx = (units_rod - 1) if units_rod and units_rod >= 1 else None
+        model_info = yolo_detector.get_model_status()
+        try:
+            res = reconstruct_virtual_abacus(img, expected_answer=expected_ans, units_rod_idx=units_idx)
+            res["frame_id"] = frame_id
+            res["model_version"] = model_info["model_version"]
+            res.pop("original_image", None)
+            return jsonify(res)
+        except reader.Unreadable as exc:
+            return jsonify({
+                "frame_id": frame_id,
+                "status": "UNCLEAR",
+                "verification_status": "UNCLEAR",
+                "model_version": model_info["model_version"],
+                "detection_mode": model_info["detection_mode"],
+                "message": str(exc),
+            }), 200
+        except Exception as exc:
+            logger.exception("Error in /api/abacus/live-frame")
+            return jsonify({"frame_id": frame_id, "status": "UNCLEAR", "verification_status": "UNCLEAR", "message": str(exc)}), 500
+
     @app.route("/api/assessment/evaluate", methods=["POST"])
     def api_brainygo_evaluate():
         data = request.get_json(silent=True) or {}

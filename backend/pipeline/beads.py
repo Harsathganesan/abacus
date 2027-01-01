@@ -1,4 +1,4 @@
-"""Instance mask extraction per bead (YOLO26n-seg single class 'bead' when trained, else OpenCV)."""
+"""Instance mask extraction per bead (YOLO11n-seg 5-class or single-class 'bead' when trained, else OpenCV)."""
 import os
 # pyrefly: ignore[missing-import]
 import cv2
@@ -7,10 +7,11 @@ import numpy as np
 import reader
 
 SEG_WEIGHTS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "models", "abacus_seg.pt")
+BEAD_CLASS_NAMES = {"bead", "upper_bead", "lower_bead"}
 
 
 def get_bead_model_status():
-    """Report whether custom YOLO26n-seg ('bead') weights exist."""
+    """Report whether custom YOLO segmentation weights exist."""
     exists = os.path.isfile(SEG_WEIGHTS_PATH)
     try:
         # pyrefly: ignore[missing-import]
@@ -20,19 +21,20 @@ def get_bead_model_status():
         ultralytics_ok = False
     return {
         "model_loaded": bool(exists and ultralytics_ok),
-        "classes": ["bead"] if exists else [],
-        "status": "custom_yolo26n_seg" if (exists and ultralytics_ok) else "pending_training_opencv_baseline",
+        "classes": ["upper_bead", "lower_bead", "rod", "center_bar", "frame"] if exists else [],
+        "status": "custom_yolo11n_seg" if (exists and ultralytics_ok) else "pending_training_opencv_baseline",
     }
 
 
 def detect_bead_masks(board):
-    """Return list of bead instances {'mask': uint8(0/255), 'bbox': (x1,y1,x2,y2), 'confidence': float}."""
+    """Return list of bead instances {'mask': uint8(0/255), 'bbox': (x1,y1,x2,y2), 'confidence': float, 'class_name': str}."""
     status = get_bead_model_status()
     if status["model_loaded"]:
         try:
             # pyrefly: ignore[missing-import]
             from ultralytics import YOLO
             model = YOLO(SEG_WEIGHTS_PATH)
+            names = getattr(model, "names", None) or {}
             preds = model.predict(board, verbose=False)
             instances = []
             bh, bw = board.shape[:2]
@@ -42,6 +44,10 @@ def detect_bead_masks(board):
                 if masks is None or boxes is None:
                     continue
                 for m_data, b in zip(masks.data, boxes):
+                    cls_id = int(b.cls[0]) if hasattr(b, "cls") else 0
+                    cls_name = str(names.get(cls_id, "bead")) if isinstance(names, dict) else "bead"
+                    if names and cls_name not in BEAD_CLASS_NAMES:
+                        continue
                     m = (m_data.cpu().numpy() > 0.5).astype(np.uint8) * 255
                     if m.shape != (bh, bw):
                         m = cv2.resize(m, (bw, bh), interpolation=cv2.INTER_NEAREST)
@@ -50,9 +56,10 @@ def detect_bead_masks(board):
                         "mask": m,
                         "bbox": (x1, y1, x2, y2),
                         "confidence": round(float(b.conf[0]), 3),
+                        "class_name": cls_name,
                     })
             if instances:
-                return instances, "yolo26n_seg"
+                return instances, "yolo11n_seg"
         except Exception:
             pass
 

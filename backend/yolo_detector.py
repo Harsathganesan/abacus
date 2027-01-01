@@ -10,38 +10,50 @@ import reader
 logger = logging.getLogger(__name__)
 
 YOLO_CLASSES = [
-    "abacus_board",
-    "abacus_rods",
-    "upper_beads",
-    "lower_beads",
-    "reckoning_bar",
+    "upper_bead",
+    "lower_bead",
+    "rod",
+    "center_bar",
+    "frame",
 ]
 
 DATASET_DIR = os.path.join(config.BASE_DIR, "yolo_dataset")
-DEFAULT_WEIGHTS_PATH = os.path.join(config.BASE_DIR, "models", "abacus_yolo.pt")
+DEFAULT_WEIGHTS_PATH = os.path.join(config.BASE_DIR, "models", "abacus_seg.pt")
+LEGACY_WEIGHTS_PATH = os.path.join(config.BASE_DIR, "models", "abacus_yolo.pt")
 
 
 def ensure_dataset_structure():
-    """Create YOLO dataset folders (images/labels train/val) and data.yaml if missing."""
-    for sub in ("images/train", "images/val", "labels/train", "labels/val"):
+    """Create YOLO segmentation dataset folders (train/val/test + raw_sessions) and data.yaml."""
+    for sub in (
+        "images/train",
+        "images/val",
+        "images/test",
+        "labels/train",
+        "labels/val",
+        "labels/test",
+        "raw_sessions",
+    ):
         os.makedirs(os.path.join(DATASET_DIR, sub), exist_ok=True)
     yaml_path = os.path.join(DATASET_DIR, "data.yaml")
-    if not os.path.exists(yaml_path):
-        lines = [
-            f"path: {DATASET_DIR.replace(os.sep, '/')}",
-            "train: images/train",
-            "val: images/val",
-            f"nc: {len(YOLO_CLASSES)}",
-            "names:",
-        ] + [f"  {idx}: {name}" for idx, name in enumerate(YOLO_CLASSES)]
-        with open(yaml_path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + "\n")
+    lines = [
+        f"path: {DATASET_DIR.replace(os.sep, '/')}",
+        "train: images/train",
+        "val: images/val",
+        "test: images/test",
+        f"nc: {len(YOLO_CLASSES)}",
+        "names:",
+    ] + [f"  {idx}: {name}" for idx, name in enumerate(YOLO_CLASSES)]
+    with open(yaml_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
     return yaml_path
 
 
 def get_model_status(weights_path=DEFAULT_WEIGHTS_PATH):
-    """Report whether custom-trained abacus YOLO weights are available."""
-    weights_exists = os.path.isfile(weights_path)
+    """Report whether custom-trained abacus YOLO segmentation weights are available."""
+    resolved_path = weights_path
+    if weights_path == DEFAULT_WEIGHTS_PATH and not os.path.isfile(DEFAULT_WEIGHTS_PATH) and os.path.isfile(LEGACY_WEIGHTS_PATH):
+        resolved_path = LEGACY_WEIGHTS_PATH
+    weights_exists = os.path.isfile(resolved_path)
     try:
         import ultralytics  # noqa: F401
         ultralytics_installed = True
@@ -53,14 +65,18 @@ def get_model_status(weights_path=DEFAULT_WEIGHTS_PATH):
             "model_loaded": True,
             "model_status": "custom_yolo_ready",
             "detection_mode": "yolo",
-            "weights_path": os.path.basename(weights_path),
+            "model_version": os.path.basename(resolved_path),
+            "weights_path": os.path.basename(resolved_path),
+            "classes": YOLO_CLASSES,
         }
     return {
         "model_loaded": False,
         "model_status": "pending_training",
         "detection_mode": "opencv_baseline",
+        "model_version": "opencv-baseline-v1",
         "weights_available": weights_exists,
         "ultralytics_installed": ultralytics_installed,
+        "classes": YOLO_CLASSES,
     }
 
 
@@ -92,18 +108,18 @@ def export_yolo_annotation(img, detection_result, stem, split="train"):
         x1, x2 = max(0.0, min(xs)), min(float(iw), max(xs))
         y1, y2 = max(0.0, min(ys)), min(float(ih), max(ys))
         lines.append(
-            f"0 {((x1 + x2) / 2) / iw:.6f} {((y1 + y2) / 2) / ih:.6f} {(x2 - x1) / iw:.6f} {(y2 - y1) / ih:.6f}"
+            f"4 {((x1 + x2) / 2) / iw:.6f} {((y1 + y2) / 2) / ih:.6f} {(x2 - x1) / iw:.6f} {(y2 - y1) / ih:.6f}"
         )
 
     bw, bh = detection_result.get("board_size", [iw, ih])
     bar = detection_result.get("bar_row")
     if bar and len(bar) == 2:
         by1, by2 = bar
-        lines.append(f"4 0.500000 {((by1 + by2) / 2) / bh:.6f} 0.940000 {max(4, by2 - by1) / bh:.6f}")
+        lines.append(f"3 0.500000 {((by1 + by2) / 2) / bh:.6f} 0.940000 {max(4, by2 - by1) / bh:.6f}")
 
     for rod in detection_result.get("rod_details", []):
         for box in rod.get("boxes", []):
-            cls_id = 2 if str(box.get("label", "")).startswith("U") else 3
+            cls_id = 0 if str(box.get("label", "")).startswith("U") else 1
             cx = ((box["x1"] + box["x2"]) / 2.0) / bw
             cy = ((box["y1"] + box["y2"]) / 2.0) / bh
             w = max(1.0, box["x2"] - box["x1"]) / bw
