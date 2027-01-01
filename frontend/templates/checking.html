@@ -181,15 +181,49 @@ tCaptureBtn.addEventListener('click', () => {
 
 tRetakeBtn.addEventListener('click', async () => {
   tCapturedBlob = null;
+  tCapturedPreview.classList.remove('cam-correct', 'cam-wrong');
   await openTeacherCam();
 });
 
 tSubmitScanBtn.addEventListener('click', async () => {
   if (!tCapturedBlob) return;
   tSubmitScanBtn.disabled = true;
-  tSubmitScanBtn.textContent = 'Scanning...';
+  tSubmitScanBtn.textContent = 'Analyzing...';
+  tLiveBox.className = 'big unclear';
+  tLiveStatus.innerHTML = '<strong>Analyzing captured abacus...</strong>';
+  tLiveMistake.textContent = '';
   try {
-    await analyzeTeacherPhotoFile(tCapturedBlob);
+    const det = await analyzeTeacherPhotoFile(tCapturedBlob);
+    if (!det) return;
+    if (det.debug_image) {
+      tCapturedPreview.src = det.debug_image;
+    }
+    const shown = det.calculated_number !== undefined ? det.calculated_number : (det.digits ? det.digits.join('') : '-');
+    if (det.status === 'OK' && det.verification) {
+      const v = det.verification;
+      tCapturedPreview.classList.toggle('cam-correct', v.all_correct);
+      tCapturedPreview.classList.toggle('cam-wrong', !v.all_correct);
+      if (v.all_correct) {
+        tLiveBox.className = 'big good';
+        tLiveStatus.innerHTML = `<strong>CORRECT!</strong> Detected: <b>${shown}</b> (${Math.round(det.confidence * 100)}% confidence)`;
+        tLiveMistake.innerHTML = 'Your abacus bead positions match the expected answer.';
+      } else {
+        tLiveBox.className = 'big bad';
+        tLiveStatus.innerHTML = `<strong>WRONG!</strong> Detected: <b>${shown}</b>`;
+        tLiveMistake.innerHTML = v.errors.map(e => `<div>&bull; ${e}</div>`).join('');
+      }
+    } else if (det.status === 'OK') {
+      tCapturedPreview.classList.remove('cam-wrong');
+      tCapturedPreview.classList.add('cam-correct');
+      tLiveBox.className = 'big good';
+      tLiveStatus.innerHTML = `<strong>Detected Value: ${shown}</strong> (${Math.round(det.confidence * 100)}% confidence)`;
+      tLiveMistake.innerHTML = `Active rods touching center bar: <b>${det.active_rod_count || 0}</b>`;
+    } else {
+      tCapturedPreview.classList.remove('cam-correct', 'cam-wrong');
+      tLiveBox.className = 'big unclear';
+      tLiveStatus.innerHTML = `<strong>${det.message || 'Unable to detect clearly'}</strong>`;
+      tLiveMistake.innerHTML = det.reason ? `<small>${det.reason}</small>` : '';
+    }
   } finally {
     tSubmitScanBtn.disabled = false;
     tSubmitScanBtn.textContent = 'Submit for Analysis';
@@ -328,16 +362,24 @@ async function analyzeTeacherPhotoFile(file) {
   const errEl = document.getElementById('t-upload-error');
   errEl.classList.add('hidden');
   const aid = document.getElementById('teacher-check-assessment').value;
-  if (!file) { errEl.textContent = 'Please choose a photo to upload first.'; errEl.classList.remove('hidden'); return; }
+  if (!file) { errEl.textContent = 'Please choose a photo to upload first.'; errEl.classList.remove('hidden'); return null; }
 
   const fd = new FormData();
   if (aid) fd.append('assessment_id', aid);
   fd.append('photo', file, 'upload.jpg');
 
-  const res = await fetch('/api/vision/detect', {
-    method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
-  });
-  const det = await res.json();
+  let det;
+  try {
+    const res = await fetch('/api/vision/detect', {
+      method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+    });
+    const raw = await res.text();
+    try { det = JSON.parse(raw); } catch (_) { det = { status: 'UNCLEAR', message: `Server error (${res.status})` }; }
+  } catch (err) {
+    errEl.textContent = 'Analysis failed. Please check your connection and try again.';
+    errEl.classList.remove('hidden');
+    return null;
+  }
 
   const wrap = document.getElementById('t-upload-result-wrap');
   const box = document.getElementById('t-upload-result');
@@ -370,7 +412,7 @@ async function analyzeTeacherPhotoFile(file) {
     box.innerHTML = `<strong>${det.message}</strong>${det.reason ? `<div style="font-size:0.9rem;margin-top:4px;">${det.reason}</div>` : ''}`;
     document.getElementById('t-expected-svg').innerHTML = '';
     document.getElementById('t-detected-svg').innerHTML = '';
-    return;
+    return det;
   }
 
   const shownVal = (det.calculated_number !== undefined) ? det.calculated_number : det.digits.join('');
@@ -379,7 +421,7 @@ async function analyzeTeacherPhotoFile(file) {
     box.innerHTML = `<strong>Detected Value: ${shownVal}</strong> &middot; Active Rods Touching Bar: <b>${det.active_rod_count || 0}</b> (Confidence: ${Math.round(det.confidence * 100)}%)`;
     document.getElementById('t-expected-svg').innerHTML = '<p style="color:#666;">Select a question above to compare expected beads.</p>';
     renderAbacusSVG(document.getElementById('t-detected-svg'), det.beads, { allCorrect: true });
-    return;
+    return det;
   }
 
   const v = det.verification;
@@ -391,6 +433,7 @@ async function analyzeTeacherPhotoFile(file) {
 
   renderAbacusSVG(document.getElementById('t-expected-svg'), det.expected, { allCorrect: v.all_correct });
   renderAbacusSVG(document.getElementById('t-detected-svg'), det.detected, { errorRods, allCorrect: v.all_correct });
+  return det;
 }
 
 document.getElementById('t-native-cam').addEventListener('change', (e) => {
