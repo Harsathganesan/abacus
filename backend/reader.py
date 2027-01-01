@@ -782,6 +782,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
     # "Touching" means gap < T * median_bead_h (default T = 0.25, adjustable)
     T = float(touch_ratio if touch_ratio is not None else cal.get("touch_ratio", 0.25))
     touch_thresh = T * median_bead_h
+    uncertain_thresh = float(cal.get("uncertain_ratio", 0.36)) * median_bead_h
     rods_info = {}
     debug_table = []
 
@@ -801,13 +802,15 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
             if bi == 0:
                 upper_gap = round(gap, 1)
             is_act = gap < touch_thresh
+            is_unc = (not is_act) and (gap < uncertain_thresh)
             if is_act:
                 u_active += 1
             u_coords.append([int((x1 + x2) / 2), int((y1 + y2) / 2)])
             u_box_dicts.append({
                 "x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2),
                 "active": bool(is_act),
-                "label": f"U{bi + 1}:{'ON' if is_act else 'OFF'}",
+                "state": "ACTIVE" if is_act else ("UNCERTAIN" if is_unc else "INACTIVE"),
+                "label": f"U{bi + 1}:{'ON' if is_act else ('?' if is_unc else 'OFF')}",
             })
 
         l_active = 0
@@ -821,16 +824,23 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
             lower_gaps.append(round(gap, 1))
             if chain_ok and gap < touch_thresh:
                 is_act = True
+                is_unc = False
                 l_active += 1
+            elif chain_ok and gap < uncertain_thresh:
+                is_act = False
+                is_unc = True
+                chain_ok = False
             else:
                 is_act = False
+                is_unc = False
                 chain_ok = False  # Stop at the first gap
             prev_y2 = y2
             l_coords.append([int((x1 + x2) / 2), int((y1 + y2) / 2)])
             l_box_dicts.append({
                 "x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2),
                 "active": bool(is_act),
-                "label": f"L{bi + 1}:{'ON' if is_act else 'OFF'}",
+                "state": "ACTIVE" if is_act else ("UNCERTAIN" if is_unc else "INACTIVE"),
+                "label": f"L{bi + 1}:{'ON' if is_act else ('?' if is_unc else 'OFF')}",
             })
 
         u_cnt = len(u_box_dicts)
@@ -947,6 +957,57 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
         debug_b64, debug_images, rod_details, debug_table,
         calculated_number, active_rods,
     )
+
+
+def build_frame_overlays(img_shape, corners, board_size, bar_row, rod_details):
+    """Project rectified board boxes and center bar back to normalized [0..1] camera frame coords."""
+    ih, iw = img_shape[:2]
+    bw, bh = board_size
+    if iw <= 0 or ih <= 0 or bw <= 0 or bh <= 0:
+        return {}
+
+    src = np.float32([(0, 0), (bw - 1, 0), (bw - 1, bh - 1), (0, bh - 1)])
+    dst = np.float32(corners)
+    m_inv = cv2.getPerspectiveTransform(src, dst)
+
+    def _proj(pts):
+        arr = np.float32([pts])
+        out = cv2.perspectiveTransform(arr, m_inv)[0]
+        return [[round(float(p[0]) / iw, 4), round(float(p[1]) / ih, 4)] for p in out]
+
+    bar_cy = 0.5 * (bar_row[0] + bar_row[1])
+    bar_line = _proj([[0, bar_cy], [bw - 1, bar_cy]])
+
+    active_boxes = []
+    uncertain_boxes = []
+    rod_labels = []
+    for r in rod_details:
+        boxes = r.get("boxes", [])
+        if boxes:
+            xs = [0.5 * (b["x1"] + b["x2"]) for b in boxes]
+            rx = sum(xs) / len(xs)
+            pt = _proj([[rx, max(10, bar_row[0] - 8)]])[0]
+            rod_labels.append({
+                "x": pt[0],
+                "y": pt[1],
+                "label": f"R{r['rod_number']}:{r['digit']}" if r.get("valid", True) else f"R{r['rod_number']}:?",
+            })
+        for b in boxes:
+            state = b.get("state") or ("ACTIVE" if b.get("active") else "INACTIVE")
+            if state == "INACTIVE":
+                continue
+            quad = _proj([[b["x1"], b["y1"]], [b["x2"], b["y1"]], [b["x2"], b["y2"]], [b["x1"], b["y2"]]])
+            if state == "ACTIVE":
+                active_boxes.append(quad)
+            elif state == "UNCERTAIN":
+                uncertain_boxes.append(quad)
+
+    return {
+        "bar_line": bar_line,
+        "active_boxes": active_boxes,
+        "uncertain_boxes": uncertain_boxes,
+        "rod_labels": rod_labels,
+    }
 
 
 def read_detailed(img, calibration=None, num_rods=3, touch_ratio=None):
@@ -1110,6 +1171,7 @@ def read_detailed(img, calibration=None, num_rods=3, touch_ratio=None):
             "active_rods": active_rods,
             "beads": beads,
             "rod_details": rod_details,
+            "frame_overlays": build_frame_overlays(img.shape, corners, board_size, bar, rod_details),
             "debug_table": debug_table,
             "debug_image": debug_b64,
             "debug_images": debug_images,

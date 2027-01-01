@@ -567,6 +567,9 @@ def test_real_uploaded_soroban_photograph_and_debug_image(client):
     assert body["digits"] == [0, 0, 0]
     assert body["uploaded_image"].startswith("data:image/jpeg;base64,")
     assert body["debug_image"].startswith("data:image/jpeg;base64,")
+    assert "bar_line" in body["frame_overlays"]
+    assert isinstance(body["frame_overlays"]["active_boxes"], list)
+    assert isinstance(body["frame_overlays"]["uncertain_boxes"], list)
 
 
 def test_exif_orientation_decoding():

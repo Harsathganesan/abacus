@@ -26,8 +26,9 @@
   </div>
 
   <div class="grid-2" style="align-items:start;">
-    <div>
-      <video id="t-video" autoplay playsinline muted class="hidden"></video>
+    <div style="position:relative;">
+      <video id="t-video" autoplay playsinline muted class="hidden" style="width:100%;display:block;border-radius:10px;"></video>
+      <canvas id="t-overlay" class="hidden" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:10px;"></canvas>
       <img id="t-captured-preview" alt="Captured abacus" class="hidden" style="max-width:100%;border-radius:10px;border:2px solid #cbd5e1;">
       <p id="t-cam-placeholder" style="color:#666;margin:10px 0;">Click <b>Open Camera</b> to start live abacus bead analysis or capture a frame.</p>
     </div>
@@ -130,6 +131,7 @@ tStartBtn.addEventListener('click', async () => {
     tStream = null;
     clearInterval(tTimer);
     tVideo.classList.add('hidden');
+    tOverlay.classList.add('hidden');
     tCapturedPreview.classList.add('hidden');
     tLiveBox.classList.add('hidden');
     tSwitchBtn.classList.add('hidden');
@@ -167,6 +169,7 @@ tCaptureBtn.addEventListener('click', () => {
     tCapturedBlob = blob;
     tCapturedPreview.src = URL.createObjectURL(blob);
     tVideo.classList.add('hidden');
+    tOverlay.classList.add('hidden');
     tCapturedPreview.classList.remove('hidden');
     tCaptureBtn.classList.add('hidden');
     tRetakeBtn.classList.remove('hidden');
@@ -193,19 +196,83 @@ tSubmitScanBtn.addEventListener('click', async () => {
   }
 });
 
+const tOverlay = document.getElementById('t-overlay');
+let tInFlight = false;
+let tLastOverlay = null;
+let tMissStreak = 0;
+
+function drawLiveOverlay(ov, confidence) {
+  if (!tOverlay || !tVideo.clientWidth) return;
+  const cw = tOverlay.width = tVideo.clientWidth;
+  const ch = tOverlay.height = tVideo.clientHeight;
+  const ctx = tOverlay.getContext('2d');
+  ctx.clearRect(0, 0, cw, ch);
+  if (!ov) return;
+
+  if (Array.isArray(ov.bar_line) && ov.bar_line.length === 2) {
+    ctx.strokeStyle = '#06b6d4';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ov.bar_line[0][0] * cw, ov.bar_line[0][1] * ch);
+    ctx.lineTo(ov.bar_line[1][0] * cw, ov.bar_line[1][1] * ch);
+    ctx.stroke();
+  }
+
+  const drawQuads = (quads, stroke, fillDot) => {
+    (quads || []).forEach(q => {
+      if (!q || q.length !== 4) return;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(q[0][0] * cw, q[0][1] * ch);
+      for (let i = 1; i < 4; i++) ctx.lineTo(q[i][0] * cw, q[i][1] * ch);
+      ctx.closePath();
+      ctx.stroke();
+      const cx = ((q[0][0] + q[2][0]) * 0.5) * cw;
+      const cy = ((q[0][1] + q[2][1]) * 0.5) * ch;
+      ctx.fillStyle = fillDot;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  };
+
+  drawQuads(ov.active_boxes, '#16a34a', '#22c55e');
+  drawQuads(ov.uncertain_boxes, '#eab308', '#facc15');
+
+  ctx.font = 'bold 12px sans-serif';
+  (ov.rod_labels || []).forEach(r => {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(r.label, r.x * cw - 16 + 1, r.y * ch + 1);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillText(r.label, r.x * cw - 16, r.y * ch);
+  });
+
+  if (typeof confidence === 'number') {
+    ctx.fillStyle = 'rgba(15,23,42,0.72)';
+    ctx.fillRect(8, 8, 108, 22);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(`Conf: ${Math.round(confidence * 100)}%`, 14, 23);
+  }
+}
+
 function startLiveAnalyze() {
   if (tTimer) clearInterval(tTimer);
+  tOverlay.classList.remove('hidden');
   tTimer = setInterval(() => {
     const aid = document.getElementById('teacher-check-assessment').value;
-    if (!aid || !tVideo.videoWidth || !tStream) return;
+    if (!aid || !tVideo.videoWidth || !tStream || tInFlight) return;
 
+    const maxW = 640;
+    const scale = Math.min(1, maxW / tVideo.videoWidth);
     const c = document.createElement('canvas');
-    c.width = tVideo.videoWidth;
-    c.height = tVideo.videoHeight;
-    c.getContext('2d').drawImage(tVideo, 0, 0);
+    c.width = Math.round(tVideo.videoWidth * scale);
+    c.height = Math.round(tVideo.videoHeight * scale);
+    c.getContext('2d').drawImage(tVideo, 0, 0, c.width, c.height);
 
+    tInFlight = true;
     c.toBlob(async (blob) => {
-      if (!blob) return;
+      if (!blob) { tInFlight = false; return; }
       const fd = new FormData();
       fd.append('assessment_id', aid);
       fd.append('photo', blob, 'live.jpg');
@@ -214,6 +281,17 @@ function startLiveAnalyze() {
           method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
         });
         const det = await res.json();
+        if (det.status === 'OK' && det.frame_overlays) {
+          tLastOverlay = det.frame_overlays;
+          tMissStreak = 0;
+          drawLiveOverlay(tLastOverlay, det.confidence);
+        } else {
+          tMissStreak += 1;
+          if (tMissStreak > 2) {
+            tLastOverlay = null;
+            drawLiveOverlay(null);
+          }
+        }
         if (det.status === 'OK' && det.verification) {
           const v = det.verification;
           tVideo.classList.toggle('cam-correct', v.all_correct);
@@ -224,7 +302,8 @@ function startLiveAnalyze() {
             tLiveMistake.innerHTML = 'Your abacus bead positions match the expected answer.';
           } else {
             tLiveBox.className = 'big bad';
-            tLiveStatus.innerHTML = `<strong>WRONG!</strong> Detected: <b>${det.digits.join('')}</b>`;
+            const shown = det.calculated_number !== undefined ? det.calculated_number : det.digits.join('');
+            tLiveStatus.innerHTML = `<strong>WRONG!</strong> Detected: <b>${shown}</b>`;
             tLiveMistake.innerHTML = v.errors.map(e => `<div>&bull; ${e}</div>`).join('');
           }
         } else {
@@ -234,8 +313,9 @@ function startLiveAnalyze() {
           tLiveMistake.innerHTML = det.reason ? `<small>${det.reason}</small>` : '';
         }
       } catch (_) {}
-    }, 'image/jpeg', 0.78);
-  }, 1200);
+      finally { tInFlight = false; }
+    }, 'image/jpeg', 0.72);
+  }, 160);
 }
 
 async function analyzeTeacherPhotoFile(file) {
