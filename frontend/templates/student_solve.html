@@ -248,26 +248,63 @@ document.getElementById('submit-solve-btn').addEventListener('click', () => {
   submitBlob(file);
 });
 
+async function compressImageForUpload(fileOrBlob) {
+  if (!fileOrBlob || fileOrBlob.size <= 1500000) return fileOrBlob;
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(fileOrBlob);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const maxSide = 1280;
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob((out) => resolve(out || fileOrBlob), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(fileOrBlob);
+    };
+    img.src = url;
+  });
+}
+
 async function submitBlob(blob) {
+  const submitBtn = document.getElementById('submit-solve-btn');
   showErr('');
   showOk('');
-  const fd = new FormData();
-  fd.append('assessment_id', assessmentId);
-  if (assignmentId) fd.append('assignment_id', assignmentId);
-  fd.append('student_id', studentId);
-  const typedAns = document.getElementById('student-answer').value.trim();
-  if (typedAns) fd.append('student_answer', typedAns);
-  fd.append('photo', blob, 'abacus.jpg');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Submitting...';
+  try {
+    const readyBlob = await compressImageForUpload(blob);
+    const fd = new FormData();
+    fd.append('assessment_id', assessmentId);
+    if (assignmentId) fd.append('assignment_id', assignmentId);
+    fd.append('student_id', studentId);
+    const typedAns = document.getElementById('student-answer').value.trim();
+    if (typedAns) fd.append('student_answer', typedAns);
+    fd.append('photo', readyBlob, 'abacus.jpg');
 
-  const res = await fetch('/api/verify', {
-    method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
-  });
-  const data = await res.json();
-  if (res.ok && data.status === 'VERIFIED') {
-    showOk('Uploaded successfully! Your abacus work has been submitted to your teacher.');
-    okEl.scrollIntoView({ behavior: 'smooth' });
-  } else {
-    showErr(data.message || 'Unable to read your abacus photo. Please upload a clearer image.');
+    const res = await fetch('/api/verify', {
+      method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+    });
+    const rawText = await res.text();
+    let data = {};
+    try { data = JSON.parse(rawText); } catch (_) { data = { message: `Server error (${res.status})` }; }
+
+    if (res.ok && data.status === 'VERIFIED') {
+      showOk('Uploaded successfully! Your abacus work has been submitted to your teacher.');
+      okEl.scrollIntoView({ behavior: 'smooth' });
+    } else {
+      showErr(data.message || data.error || 'Unable to read your abacus photo. Please upload a clearer image.');
+    }
+  } catch (err) {
+    showErr('Upload failed. Please check your connection and try again.');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Submit';
   }
 }
 
