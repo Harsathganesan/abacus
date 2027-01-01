@@ -274,6 +274,48 @@ def test_phase1_photo_check_values(target):
     assert len(data["rod_details"]) == n_rods
 
 
+def test_abacus_calibration_not_trained_and_size_limit():
+    import io
+    import re
+    # pyrefly: ignore[missing-import]
+    import app as backend_app
+
+    fl = backend_app.create_app()
+    cl = fl.test_client()
+    html = cl.get("/").get_data(as_text=True)
+    csrf = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+    ms = cl.get("/api/abacus/model-status").get_json()
+    assert ms["training_status"] == "NOT_TRAINED"
+    assert ms["segmentation"]["training_status"] == "NOT_TRAINED"
+
+    cal_get = cl.get("/api/abacus/calibration")
+    assert cal_get.status_code == 200
+    assert "calibration" in cal_get.get_json()
+
+    cal_post = cl.post(
+        "/api/abacus/calibrate",
+        headers={"X-CSRF-Token": csrf},
+        json={"min_sharpness": 24.0},
+    )
+    assert cal_post.status_code == 200
+    assert cal_post.get_json()["calibration"]["min_sharpness"] == 24.0
+
+    # Reset calibration so other tests keep defaults
+    cl.post("/api/abacus/calibrate", headers={"X-CSRF-Token": csrf}, json={"reset": True})
+
+    # Oversized payload (> 8 MB) is rejected cleanly
+    big = io.BytesIO(b"0" * (8 * 1024 * 1024 + 10))
+    ov = cl.post(
+        "/api/abacus/analyze",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"photo": (big, "huge.jpg")},
+    )
+    assert ov.status_code == 400
+    assert "maximum allowed size" in ov.get_json()["message"]
+
+
 
 
 def test_reconstruct_api_on_real_and_synthetic_photos():
@@ -439,6 +481,48 @@ def test_phase1_photo_check_values(target):
     assert data["calculated_number"] == target
     assert data["verification"]["all_correct"] is True
     assert len(data["rod_details"]) == n_rods
+
+
+def test_abacus_calibration_not_trained_and_size_limit():
+    import io
+    import re
+    # pyrefly: ignore[missing-import]
+    import app as backend_app
+
+    fl = backend_app.create_app()
+    cl = fl.test_client()
+    html = cl.get("/").get_data(as_text=True)
+    csrf = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+    ms = cl.get("/api/abacus/model-status").get_json()
+    assert ms["training_status"] == "NOT_TRAINED"
+    assert ms["segmentation"]["training_status"] == "NOT_TRAINED"
+
+    cal_get = cl.get("/api/abacus/calibration")
+    assert cal_get.status_code == 200
+    assert "calibration" in cal_get.get_json()
+
+    cal_post = cl.post(
+        "/api/abacus/calibrate",
+        headers={"X-CSRF-Token": csrf},
+        json={"min_sharpness": 24.0},
+    )
+    assert cal_post.status_code == 200
+    assert cal_post.get_json()["calibration"]["min_sharpness"] == 24.0
+
+    # Reset calibration so other tests keep defaults
+    cl.post("/api/abacus/calibrate", headers={"X-CSRF-Token": csrf}, json={"reset": True})
+
+    # Oversized payload (> 8 MB) is rejected cleanly
+    big = io.BytesIO(b"0" * (8 * 1024 * 1024 + 10))
+    ov = cl.post(
+        "/api/abacus/analyze",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"photo": (big, "huge.jpg")},
+    )
+    assert ov.status_code == 400
+    assert "maximum allowed size" in ov.get_json()["message"]
 
 
 

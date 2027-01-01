@@ -66,6 +66,7 @@ def get_model_status(weights_path=DEFAULT_WEIGHTS_PATH):
         return {
             "model_loaded": True,
             "model_status": "custom_yolo_ready",
+            "training_status": "TRAINED",
             "detection_mode": "yolo",
             "model_version": os.path.basename(resolved_path),
             "weights_path": os.path.basename(resolved_path),
@@ -74,6 +75,7 @@ def get_model_status(weights_path=DEFAULT_WEIGHTS_PATH):
     return {
         "model_loaded": False,
         "model_status": "pending_training",
+        "training_status": "NOT_TRAINED",
         "detection_mode": "opencv_baseline",
         "model_version": "opencv-baseline-v1",
         "weights_available": weights_exists,
@@ -82,15 +84,20 @@ def get_model_status(weights_path=DEFAULT_WEIGHTS_PATH):
     }
 
 
+_MODEL_CACHE = {}
+
+
 def load_yolo_model(weights_path=DEFAULT_WEIGHTS_PATH):
-    """Load custom-trained YOLO model if available; otherwise return None (use OpenCV baseline)."""
+    """Load custom-trained YOLO model once and reuse it; otherwise return None (use OpenCV baseline)."""
     status = get_model_status(weights_path)
     if not status["model_loaded"]:
-        logger.info("Custom abacus YOLO model not trained yet (%s); using OpenCV baseline.", status["model_status"])
+        logger.info("Custom abacus YOLO model not trained yet (%s); using OpenCV baseline.", status["training_status"])
         return None
-    # pyrefly: ignore[missing-import]
-    from ultralytics import YOLO
-    return YOLO(weights_path)
+    if weights_path not in _MODEL_CACHE:
+        # pyrefly: ignore[missing-import]
+        from ultralytics import YOLO
+        _MODEL_CACHE[weights_path] = YOLO(weights_path)
+    return _MODEL_CACHE[weights_path]
 
 
 def export_yolo_annotation(img, detection_result, stem, split="train"):

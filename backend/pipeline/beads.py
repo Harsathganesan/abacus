@@ -8,6 +8,7 @@ import reader
 
 SEG_WEIGHTS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "models", "abacus_seg.pt")
 BEAD_CLASS_NAMES = {"bead", "upper_bead", "lower_bead"}
+_SEG_MODEL_CACHE = {}
 
 
 def get_bead_model_status():
@@ -21,9 +22,18 @@ def get_bead_model_status():
         ultralytics_ok = False
     return {
         "model_loaded": bool(exists and ultralytics_ok),
+        "training_status": "TRAINED" if (exists and ultralytics_ok) else "NOT_TRAINED",
         "classes": ["upper_bead", "lower_bead", "rod", "center_bar", "frame"] if exists else [],
         "status": "custom_yolo11n_seg" if (exists and ultralytics_ok) else "pending_training_opencv_baseline",
     }
+
+
+def _get_seg_model():
+    if SEG_WEIGHTS_PATH not in _SEG_MODEL_CACHE:
+        # pyrefly: ignore[missing-import]
+        from ultralytics import YOLO
+        _SEG_MODEL_CACHE[SEG_WEIGHTS_PATH] = YOLO(SEG_WEIGHTS_PATH)
+    return _SEG_MODEL_CACHE[SEG_WEIGHTS_PATH]
 
 
 def detect_bead_masks(board):
@@ -31,9 +41,7 @@ def detect_bead_masks(board):
     status = get_bead_model_status()
     if status["model_loaded"]:
         try:
-            # pyrefly: ignore[missing-import]
-            from ultralytics import YOLO
-            model = YOLO(SEG_WEIGHTS_PATH)
+            model = _get_seg_model()
             names = getattr(model, "names", None) or {}
             preds = model.predict(board, verbose=False)
             instances = []

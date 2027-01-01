@@ -68,9 +68,11 @@ logger = logging.getLogger(__name__)
 
 
 def _decode_bytes(data, source="upload"):
-    """Decode raw image bytes with EXIF orientation normalization and channel/dimension logging."""
+    """Decode raw image bytes with size validation, EXIF orientation normalization, and logging."""
     if not data:
         raise reader.Unreadable("No picture was received. Capture again.")
+    if len(data) > config.MAX_CONTENT_LENGTH:
+        raise reader.Unreadable(f"Image exceeds maximum allowed size ({config.MAX_CONTENT_LENGTH // (1024 * 1024)} MB).")
     exif_orientation = None
     orig_mode = None
     img = None
@@ -1021,6 +1023,10 @@ def create_app(pin=None):
     def api_get_calibration():
         return jsonify({"calibration": db.get_active_calibration()})
 
+    @app.route("/api/abacus/calibration", methods=["GET"])
+    def api_abacus_get_calibration():
+        return jsonify({"calibration": db.get_active_calibration()})
+
     @app.route("/api/calibration", methods=["POST"])
     def api_save_calibration():
         data = request.get_json(silent=True) or {}
@@ -1031,6 +1037,10 @@ def create_app(pin=None):
         owner = "teacher" if session.get("teacher") else "student"
         db.save_calibration(cfg, owner_role=owner)
         return jsonify({"saved": True, "calibration": cfg})
+
+    @app.route("/api/abacus/calibrate", methods=["POST"])
+    def api_abacus_calibrate():
+        return api_save_calibration()
 
     @app.route("/api/calibration/test", methods=["POST"])
     def api_test_calibration():
