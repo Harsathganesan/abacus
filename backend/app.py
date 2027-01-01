@@ -693,9 +693,12 @@ def create_app(pin=None):
                 return jsonify({"status": "UNCLEAR", "confidence": 0.0, "message": str(exc)}), 400
             cal = db.get_active_calibration()
             assessment_id = request.form.get("assessment_id", type=int)
+            expected_answer_raw = request.form.get("expected_answer", type=int)
             assessment = db.get_assessment(assessment_id) if assessment_id else None
             expected = json.loads(assessment["expected_configuration"]) if assessment else None
-            num_rods = len(expected) if expected else 3
+            if expected is None and expected_answer_raw is not None and expected_answer_raw >= 0:
+                expected = abacus_engine.number_to_beads(expected_answer_raw)
+            num_rods = len(expected) if expected else (request.form.get("num_rods", type=int) or 3)
             result = reader.read_detailed(img, cal, num_rods=num_rods)
 
             ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])

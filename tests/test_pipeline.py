@@ -241,6 +241,38 @@ def test_vertical_portrait_soroban_auto_orientation():
     assert res["confidence"] >= 0.85
 
 
+@pytest.mark.parametrize("target", [0, 5, 7, 10, 100, 1000, 1234])
+def test_phase1_photo_check_values(target):
+    import io
+    import re
+    import cv2
+    # pyrefly: ignore[missing-import]
+    import app as backend_app
+    # pyrefly: ignore[missing-import]
+    import synth
+
+    fl = backend_app.create_app()
+    cl = fl.test_client()
+    html = cl.get("/").get_data(as_text=True)
+    csrf = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+    n_rods = max(3, len(str(target)))
+    ok, buf = cv2.imencode(".png", synth.soroban_13rod(target))
+    assert ok
+    resp = cl.post(
+        "/api/vision/detect",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"expected_answer": str(target), "photo": (io.BytesIO(buf.tobytes()), f"s{target}.png")},
+    )
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["status"] == "OK"
+    assert data["calculated_number"] == target
+    assert data["verification"]["all_correct"] is True
+    assert len(data["rod_details"]) == n_rods
+
+
 
 
 def test_reconstruct_api_on_real_and_synthetic_photos():
@@ -373,6 +405,38 @@ def test_vertical_portrait_soroban_auto_orientation():
     assert res["status"] == "OK"
     assert res["calculated_number"] == 0
     assert res["confidence"] >= 0.85
+
+
+@pytest.mark.parametrize("target", [0, 5, 7, 10, 100, 1000, 1234])
+def test_phase1_photo_check_values(target):
+    import io
+    import re
+    import cv2
+    # pyrefly: ignore[missing-import]
+    import app as backend_app
+    # pyrefly: ignore[missing-import]
+    import synth
+
+    fl = backend_app.create_app()
+    cl = fl.test_client()
+    html = cl.get("/").get_data(as_text=True)
+    csrf = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+    n_rods = max(3, len(str(target)))
+    ok, buf = cv2.imencode(".png", synth.soroban_13rod(target))
+    assert ok
+    resp = cl.post(
+        "/api/vision/detect",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"expected_answer": str(target), "photo": (io.BytesIO(buf.tobytes()), f"s{target}.png")},
+    )
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["status"] == "OK"
+    assert data["calculated_number"] == target
+    assert data["verification"]["all_correct"] is True
+    assert len(data["rod_details"]) == n_rods
 
 
 

@@ -855,8 +855,9 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
         u_cnt = len(u_box_dicts)
         l_cnt = len(l_box_dicts)
         exact_5 = (u_cnt == 1 and l_cnt == 4)
-        valid = (u_cnt >= 1 and l_cnt >= 1)
-        rod_conf = 1.0 if exact_5 else (0.85 if valid else 0.25)
+        has_uncertain = any(b["state"] == "UNCERTAIN" for b in (u_box_dicts + l_box_dicts))
+        valid = exact_5 and not has_uncertain
+        rod_conf = 1.0 if valid else (0.5 if (u_cnt >= 1 and l_cnt >= 1) else 0.25)
         val = 5 * min(1, u_active) + min(4, l_active)
         all_boxes = u_box_dicts + l_box_dicts
 
@@ -901,7 +902,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
             "lower": rods_info[i]["lower"],
             "digit": rods_info[i]["digit"],
         }
-        for i in range(n_rods)
+        for i in range(center_idx + 1)
         if rods_info[i]["digit"] > 0
     ]
     full_num_str = str(calculated_number) if all(rods_info[i]["valid"] for i in target_indices) else "".join(
@@ -952,8 +953,8 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
 
     if unclear_rods:
         detail = "; ".join(unclear_rods)
-        logger.warning("Soroban rod missing beads: %s | table=%s", detail, debug_table)
-        exc = Unreadable(f"Beads cannot be identified clearly ({detail}).")
+        logger.warning("Soroban rod missing/uncertain beads: %s | table=%s", detail, debug_table)
+        exc = Unreadable(f"RESCAN REQUIRED: {detail}.")
         exc.debug_images = debug_images
         exc.rod_details = rod_details
         exc.debug_table = debug_table

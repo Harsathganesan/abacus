@@ -4,9 +4,13 @@
 <div class="card">
   <h1 style="margin:0 0 10px;color:#8e0000;">Checking Answers</h1>
   <div class="form-row">
-    <div class="form-group" style="flex:2;min-width:260px;">
+    <div class="form-group" style="flex:2;min-width:240px;">
       <label for="teacher-check-assessment">Your Question</label>
       <select id="teacher-check-assessment"></select>
+    </div>
+    <div class="form-group" style="flex:1;min-width:180px;">
+      <label for="t-expected-answer">Or Type Expected Answer</label>
+      <input type="number" id="t-expected-answer" min="0" placeholder="e.g. 1234">
     </div>
   </div>
   <div style="margin-top:12px;">
@@ -74,6 +78,7 @@ async function analyzeTeacherPhotoFile(file) {
   const errEl = document.getElementById('t-upload-error');
   errEl.classList.add('hidden');
   const aid = document.getElementById('teacher-check-assessment').value;
+  const typedExp = document.getElementById('t-expected-answer').value.trim();
   if (!file) { errEl.textContent = 'Please choose a photo to upload first.'; errEl.classList.remove('hidden'); return null; }
 
   const wrap = document.getElementById('t-upload-result-wrap');
@@ -83,7 +88,11 @@ async function analyzeTeacherPhotoFile(file) {
   box.innerHTML = '<strong>Analyzing photo...</strong> Please wait.';
 
   const fd = new FormData();
-  if (aid) fd.append('assessment_id', aid);
+  if (typedExp !== '') {
+    fd.append('expected_answer', typedExp);
+  } else if (aid) {
+    fd.append('assessment_id', aid);
+  }
   fd.append('photo', file, file.name || 'upload.jpg');
 
   let det;
@@ -115,8 +124,11 @@ async function analyzeTeacherPhotoFile(file) {
 
   const rodWrap = document.getElementById('t-rod-details-wrap');
   if (Array.isArray(det.rod_details) && det.rod_details.length) {
-    rodWrap.innerHTML = `<table><tr><th>Rod</th><th>Place</th><th>Upper</th><th>Lower</th><th>Coordinates</th></tr>` +
-      det.rod_details.map(r => `<tr><td>Rod ${r.rod_number}</td><td>${r.place}</td><td>${r.upper_total}</td><td>${r.lower_total}</td><td><small>U:${JSON.stringify(r.upper_coords)} L:${JSON.stringify(r.lower_coords)}</small></td></tr>`).join('') +
+    rodWrap.innerHTML = `<table><tr><th>Rod</th><th>Place</th><th>Upper (5)</th><th>Lower (1)</th><th>Digit</th><th>Status</th></tr>` +
+      det.rod_details.map(r => {
+        const isOnes = r.place === 'ones';
+        return `<tr><td>Rod ${r.rod_number}${isOnes ? ' <b>(Ones)</b>' : ''}</td><td>${r.place}</td><td>${r.upper !== undefined ? r.upper : '-'}/${r.upper_total}</td><td>${r.lower !== undefined ? r.lower : '-'}/${r.lower_total}</td><td><b>${r.digit !== undefined && r.digit !== null ? r.digit : '?'}</b></td><td>${r.status || (r.valid === false ? 'unclear' : 'OK')}</td></tr>`;
+      }).join('') +
       `</table>`;
   } else {
     rodWrap.innerHTML = '';
@@ -124,7 +136,8 @@ async function analyzeTeacherPhotoFile(file) {
 
   if (det.status !== 'OK') {
     box.className = 'big unclear';
-    box.innerHTML = `<strong>${det.message}</strong>${det.reason ? `<div style="font-size:0.9rem;margin-top:4px;">${det.reason}</div>` : ''}`;
+    const msg = (det.message || 'RESCAN REQUIRED').startsWith('RESCAN REQUIRED') ? det.message : `RESCAN REQUIRED — ${det.message || 'Beads unclear'}`;
+    box.innerHTML = `<strong>${msg}</strong>${det.reason ? `<div style="font-size:0.9rem;margin-top:4px;">${det.reason}</div>` : ''}`;
     document.getElementById('t-expected-svg').innerHTML = '';
     document.getElementById('t-detected-svg').innerHTML = '';
     return det;
