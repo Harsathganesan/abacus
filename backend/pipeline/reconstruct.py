@@ -1,6 +1,8 @@
 """Exact-geometry physical Soroban to virtual abacus reconstruction with per-stage confidences."""
 import base64
+# pyrefly: ignore[missing-import]
 import cv2
+# pyrefly: ignore[missing-import]
 import numpy as np
 
 import abacus_engine
