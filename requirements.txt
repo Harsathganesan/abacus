@@ -1,5 +1,5 @@
 fastapi
-uvicorn[standard]
+uvicorn
 python-multipart
 itsdangerous
 jinja2
@@ -11,4 +11,3 @@ pymongo
 dnspython
 python-dotenv
 cloudinary
-pytest

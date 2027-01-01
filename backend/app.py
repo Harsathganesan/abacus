@@ -180,34 +180,6 @@ def create_app(pin=None):
 
     app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
 
-    @app.middleware("http")
-    async def _request_context_and_csrf(raw_request: Request, call_next):
-        raw_body = await raw_request.body()
-        form_dict = {}
-        files_dict = {}
-        ct = (raw_request.headers.get("content-type") or "").lower()
-        if "multipart/form-data" in ct or "application/x-www-form-urlencoded" in ct:
-            try:
-                parsed_form = await raw_request.form()
-                for k, v in parsed_form.multi_items():
-                    if hasattr(v, "read") and hasattr(v, "filename"):
-                        files_dict[k] = _UploadedFileWrapper(v.filename, await v.read())
-                    else:
-                        form_dict[k] = v
-            except Exception:
-                pass
-
-        tok = set_request_context(raw_request, form=form_dict, files=files_dict, raw_body=raw_body)
-        try:
-            if raw_request.method in ("POST", "PUT", "PATCH", "DELETE"):
-                expected = raw_request.session.get("csrf")
-                provided = form_dict.get("csrf", "") or raw_request.headers.get("X-CSRF-Token", "")
-                if not expected or not secrets.compare_digest(str(provided).encode(), str(expected).encode()):
-                    return PlainTextResponse("Bad Request", status_code=400)
-            return await call_next(raw_request)
-        finally:
-            reset_request_context(tok)
-
     app.add_middleware(
         SessionMiddleware,
         secret_key=os.environ.get("SECRET_KEY") or "abacus-assessment-session-key-v1",
@@ -228,18 +200,43 @@ def create_app(pin=None):
         int_params = set(re.findall(r"<int:([^>]+)>", rule))
 
         def decorator(fn):
-            def endpoint(raw_request: Request):
-                kwargs = {}
-                for k, v in raw_request.path_params.items():
-                    kwargs[k] = int(v) if k in int_params else v
-                res = fn(**kwargs)
-                if isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], int):
-                    body, code = res
-                    if isinstance(body, Response):
-                        body.status_code = code
-                        return body
-                    return JSONResponse(content=body, status_code=code)
-                return res
+            async def endpoint(raw_request: Request):
+                raw_body = await raw_request.body()
+                form_dict = {}
+                files_dict = {}
+                ct = (raw_request.headers.get("content-type") or "").lower()
+                if "multipart/form-data" in ct or "application/x-www-form-urlencoded" in ct:
+                    try:
+                        parsed_form = await raw_request.form()
+                        for k, v in parsed_form.multi_items():
+                            if hasattr(v, "read") and hasattr(v, "filename"):
+                                files_dict[k] = _UploadedFileWrapper(v.filename, await v.read())
+                            else:
+                                form_dict[k] = v
+                    except Exception:
+                        pass
+
+                tok = set_request_context(raw_request, form=form_dict, files=files_dict, raw_body=raw_body)
+                try:
+                    if raw_request.method in ("POST", "PUT", "PATCH", "DELETE"):
+                        expected = raw_request.session.get("csrf")
+                        provided = form_dict.get("csrf", "") or raw_request.headers.get("X-CSRF-Token", "")
+                        if not expected or not secrets.compare_digest(str(provided).encode(), str(expected).encode()):
+                            return PlainTextResponse("Bad Request", status_code=400)
+
+                    kwargs = {}
+                    for k, v in raw_request.path_params.items():
+                        kwargs[k] = int(v) if k in int_params else v
+                    res = fn(**kwargs)
+                    if isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], int):
+                        body, code = res
+                        if isinstance(body, Response):
+                            body.status_code = code
+                            return body
+                        return JSONResponse(content=body, status_code=code)
+                    return res
+                finally:
+                    reset_request_context(tok)
 
             app.add_api_route(
                 fastapi_path,
