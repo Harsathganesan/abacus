@@ -29,6 +29,7 @@
     <button type="button" id="t-choose-btn" class="plain large">Choose Photo</button>
     <button type="button" id="t-open-cam-btn" class="success large">Open Camera</button>
     <button type="button" id="t-upload-btn" class="primary large">Analyze Photo</button>
+    <button type="button" id="t-rod-clf-btn" class="plain large">Debug Rod Classifier</button>
     <span id="t-file-name" style="color:#555;font-size:0.92rem;">No photo selected</span>
   </div>
   <p id="t-upload-error" class="notice hidden" style="margin-top:10px;"></p>
@@ -56,6 +57,32 @@
       </div>
     </div>
     <div id="t-rod-details-wrap" style="margin-top:12px;"></div>
+  </div>
+</div>
+
+<!-- Rod Classifier & Debug Inspector Panel -->
+<div id="t-rod-debug-panel" class="card hidden">
+  <h2 style="margin-top:0;">Rod Classifier &amp; Debug Inspector</h2>
+  <div id="t-rc-banner" class="big unclear"></div>
+  <div class="grid-2" style="margin-top:12px;">
+    <div>
+      <h4>Board Boundary Detection</h4>
+      <img id="t-rc-boundary-img" alt="Board boundary" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
+    </div>
+    <div>
+      <h4>Perspective-Corrected &amp; Rod Positions</h4>
+      <img id="t-rc-warped-img" alt="Perspective corrected" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
+    </div>
+  </div>
+  <h4 style="margin-top:14px;">Individual Rod Crops &amp; Predictions</h4>
+  <div id="t-rc-crops-grid" style="display:flex;gap:8px;overflow-x:auto;padding:8px 0;"></div>
+  <div id="t-rc-confirm-row" class="form-row hidden" style="margin-top:12px;align-items:flex-end;">
+    <div class="form-group" style="max-width:200px;">
+      <label for="t-rc-confirmed-val">Confirmed Answer</label>
+      <input type="number" id="t-rc-confirmed-val" min="0">
+    </div>
+    <button type="button" id="t-rc-confirm-btn" class="success">Confirm &amp; Save Result</button>
+    <span id="t-rc-save-msg" style="font-size:0.9rem;color:#15803d;"></span>
   </div>
 </div>
 
@@ -200,6 +227,78 @@ tNativeCam.addEventListener('change', (e) => {
 document.getElementById('t-upload-btn').addEventListener('click', () => {
   const f = selectedTeacherFile || (tUploadFile.files && tUploadFile.files[0]) || (tNativeCam.files && tNativeCam.files[0]);
   analyzeTeacherPhotoFile(f);
+});
+
+let lastRodClfPayload = null;
+document.getElementById('t-rod-clf-btn').addEventListener('click', async () => {
+  const f = selectedTeacherFile || (tUploadFile.files && tUploadFile.files[0]) || (tNativeCam.files && tNativeCam.files[0]);
+  const errEl = document.getElementById('t-upload-error');
+  errEl.classList.add('hidden');
+  if (!f) { errEl.textContent = 'Please choose or capture a photo first.'; errEl.classList.remove('hidden'); return; }
+
+  const panel = document.getElementById('t-rod-debug-panel');
+  const banner = document.getElementById('t-rc-banner');
+  panel.classList.remove('hidden');
+  banner.className = 'big unclear';
+  banner.innerHTML = '<strong>Running board calibration &amp; rod extraction...</strong>';
+
+  const fd = new FormData();
+  fd.append('photo', f, f.name || 'upload.jpg');
+  const typedExp = document.getElementById('t-expected-answer').value.trim();
+  if (typedExp !== '') fd.append('expected_answer', typedExp);
+
+  const res = await fetch('/api/abacus/classify-rods', {
+    method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+  });
+  const data = await res.json();
+  lastRodClfPayload = data;
+
+  const st = data.verification_status || data.status;
+  banner.className = `big ${st === 'CORRECT' ? 'good' : (st === 'INCORRECT' ? 'bad' : 'unclear')}`;
+  banner.innerHTML = `<strong>${data.training_status}</strong> &middot; Status: <b>${data.status}</b> &middot; Detected: <b>${data.calculated_number !== null && data.calculated_number !== undefined ? data.calculated_number : 'UNCERTAIN'}</b> &middot; Model: <b>${data.model_version}</b>` +
+    (data.reason ? `<div style="font-size:0.9rem;margin-top:4px;">${data.reason}</div>` : '');
+
+  const dbg = data.debug_images || {};
+  document.getElementById('t-rc-boundary-img').src = dbg.original_with_boundary || '';
+  document.getElementById('t-rc-warped-img').src = dbg.perspective_corrected_debug || '';
+
+  const grid = document.getElementById('t-rc-crops-grid');
+  grid.innerHTML = (data.rods || []).map(r => {
+    const border = r.recognition_status === 'RECOGNIZED' ? '#16a34a' : (r.recognition_status === 'UNCERTAIN' ? '#eab308' : '#dc2626');
+    return `<div style="min-width:74px;text-align:center;border:2px solid ${border};border-radius:8px;padding:4px;background:#fff;">
+      ${r.crop_preview ? `<img src="${r.crop_preview}" style="width:54px;height:108px;object-fit:cover;border-radius:4px;">` : ''}
+      <div style="font-size:0.8rem;font-weight:700;">R${r.rod_number}: ${r.digit !== null && r.digit !== undefined ? r.digit : '?'}</div>
+      <div style="font-size:0.72rem;color:#555;">${Math.round((r.confidence || 0) * 100)}%</div>
+    </div>`;
+  }).join('');
+
+  const confirmRow = document.getElementById('t-rc-confirm-row');
+  confirmRow.classList.remove('hidden');
+  document.getElementById('t-rc-confirmed-val').value = data.calculated_number !== null && data.calculated_number !== undefined ? data.calculated_number : (typedExp || 0);
+  document.getElementById('t-rc-save-msg').textContent = '';
+});
+
+document.getElementById('t-rc-confirm-btn').addEventListener('click', async () => {
+  if (!lastRodClfPayload) return;
+  const typedExp = document.getElementById('t-expected-answer').value.trim();
+  const confirmed = Number(document.getElementById('t-rc-confirmed-val').value || 0);
+  const res = await fetch('/api/abacus/confirm-result', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    body: JSON.stringify({
+      expected_answer: typedExp !== '' ? Number(typedExp) : confirmed,
+      detected_answer: lastRodClfPayload.calculated_number,
+      confirmed_answer: confirmed,
+      per_rod_predictions: lastRodClfPayload.rods || [],
+      confidence_scores: (lastRodClfPayload.rods || []).map(r => r.confidence || 0),
+      recognition_status: lastRodClfPayload.status || 'UNCERTAIN',
+      model_version: lastRodClfPayload.model_version || 'NOT_TRAINED',
+      calibration_version: lastRodClfPayload.calibration_version || 'default',
+    }),
+  });
+  if (res.ok) {
+    document.getElementById('t-rc-save-msg').textContent = 'Saved to database.';
+  }
 });
 
 loadOptions();

@@ -1155,12 +1155,116 @@ def create_app(pin=None):
     @app.route("/api/abacus/model-status", methods=["GET"])
     def api_abacus_model_status():
         from pipeline.beads import get_bead_model_status
+        from rod_classifier.inference import get_classifier_status
         yolo_st = yolo_detector.get_model_status()
         seg_st = get_bead_model_status()
+        clf_st = get_classifier_status()
         return jsonify({
             **yolo_st,
             "segmentation": seg_st,
+            "rod_classifier": clf_st,
         })
+
+    @app.route("/api/abacus/model-metrics", methods=["GET"])
+    def api_abacus_model_metrics():
+        from rod_classifier.inference import get_training_metrics
+        return jsonify(get_training_metrics())
+
+    @app.route("/api/abacus/classify-rods", methods=["POST"])
+    def api_abacus_classify_rods():
+        from rod_classifier.board_calibrator import detect_and_calibrate_board, verify_calibration_geometry
+        from rod_classifier.rod_extractor import extract_rod_crops
+        from rod_classifier.inference import classify_rod_crops
+        from rod_classifier.calculator import calculate_abacus_from_rod_predictions
+        from rod_classifier.reconstructor import build_virtual_reconstruction, render_calibration_and_rod_debug
+        from rod_classifier.schemas import ClassifyRodsResponse
+
+        try:
+            img = decode_request_image()
+        except reader.Unreadable as exc:
+            return jsonify({"status": "FAILED", "training_status": "NOT_TRAINED", "model_version": "NOT_TRAINED", "reason": str(exc)}), 400
+
+        expected_ans = request.form.get("expected_answer", type=int)
+        counted_rods = request.form.get("counted_rods", type=int)
+        units_rod = request.form.get("units_rod", type=int)
+        saved_cal = db.get_active_calibration()
+
+        cal_res = detect_and_calibrate_board(img)
+        if cal_res.get("status") != "OK":
+            return jsonify({
+                "status": "FAILED",
+                "training_status": "NOT_TRAINED",
+                "model_version": "NOT_TRAINED",
+                "reason": cal_res.get("reason", "Board detection failed."),
+            }), 200
+
+        if verify_calibration_geometry(saved_cal, *cal_res["board_size"], cal_res["rod_count"]):
+            cal_res["calibration_version"] = saved_cal.get("calibration_version", cal_res["calibration_version"])
+
+        units_idx = (units_rod - 1) if (units_rod and 1 <= units_rod <= cal_res["rod_count"]) else cal_res["units_rod_index"]
+        crops = extract_rod_crops(cal_res["board"], cal_res["rod_x_list"], tuple(cal_res["bar_row"]))
+        clf_out = classify_rod_crops(crops)
+        calc_out = calculate_abacus_from_rod_predictions(
+            clf_out["rods"],
+            units_rod_index=units_idx,
+            counted_rod_count=counted_rods,
+        )
+
+        # Merge place names into rod predictions
+        place_by_idx = {r["rod_index"]: r.get("place") for r in calc_out.get("counted_rods", [])}
+        for r in clf_out["rods"]:
+            r["place"] = place_by_idx.get(r["rod_index"])
+
+        virtual_abacus = build_virtual_reconstruction(
+            clf_out["rods"],
+            tuple(cal_res["bar_row"]),
+            tuple(cal_res["board_size"]),
+            units_idx,
+        )
+        debug_imgs = render_calibration_and_rod_debug(
+            cal_res["oriented_image"],
+            cal_res["corners"],
+            cal_res["board"],
+            tuple(cal_res["bar_row"]),
+            clf_out["rods"],
+            units_idx,
+        )
+
+        calc_num = calc_out.get("calculated_number")
+        ver_status = "UNCLEAR"
+        if calc_out["status"] == "RECOGNIZED" and expected_ans is not None:
+            ver_status = "CORRECT" if calc_num == expected_ans else "INCORRECT"
+        elif calc_out["status"] == "RECOGNIZED":
+            ver_status = "RECOGNIZED"
+
+        payload = ClassifyRodsResponse(
+            status=calc_out["status"],
+            training_status=clf_out["training_status"],
+            model_version=clf_out["model_version"],
+            calibration_version=cal_res["calibration_version"],
+            calculated_number=calc_num,
+            expected_answer=expected_ans,
+            verification_status=ver_status,
+            rod_count=cal_res["rod_count"],
+            units_rod_index=units_idx,
+            rods=clf_out["rods"],
+            virtual_abacus=virtual_abacus,
+            debug_images=debug_imgs,
+            reason=calc_out.get("reason"),
+        ).model_dump()
+        return jsonify(payload)
+
+    @app.route("/api/abacus/confirm-result", methods=["POST"])
+    @teacher_only
+    def api_abacus_confirm_result():
+        from rod_classifier.schemas import ConfirmResultRequest
+        data = request.get_json(silent=True) or {}
+        try:
+            req = ConfirmResultRequest(**data)
+        except Exception as exc:
+            return jsonify({"error": f"Invalid payload: {exc}"}), 400
+        saved = db.save_confirmed_abacus_result(session.get("teacher_name", "Teacher"), req.model_dump())
+        return jsonify({"saved": True, "result": saved}), 201
 
     @app.route("/api/abacus/analyze", methods=["POST"])
     def api_abacus_analyze():

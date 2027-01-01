@@ -1040,3 +1040,68 @@ def dashboard_summary():
         "place_errors": dict(place_errors) if place_errors else {},
         "recent_submissions": list_submissions(50),
     }
+
+
+def save_confirmed_abacus_result(teacher_name: str, payload: dict) -> dict:
+    """Persist teacher-confirmed rod-classification assessment result in MongoDB or SQLite."""
+    import time
+    record = {
+        "teacher_name": teacher_name or "Teacher",
+        "student_id": payload.get("student_id"),
+        "assessment_id": payload.get("assessment_id"),
+        "expected_answer": int(payload["expected_answer"]),
+        "detected_answer": payload.get("detected_answer"),
+        "confirmed_answer": int(payload["confirmed_answer"]),
+        "per_rod_predictions": payload.get("per_rod_predictions") or [],
+        "confidence_scores": payload.get("confidence_scores") or [],
+        "recognition_status": payload.get("recognition_status") or "RECOGNIZED",
+        "model_version": payload.get("model_version") or "NOT_TRAINED",
+        "calibration_version": payload.get("calibration_version") or "default",
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    if use_mongo():
+        res = _mdb()["confirmed_abacus_results"].insert_one(dict(record))
+        record["id"] = str(res.inserted_id)
+        return record
+
+    with connect() as c:
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS confirmed_abacus_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                teacher_name TEXT,
+                student_id INTEGER,
+                assessment_id INTEGER,
+                expected_answer INTEGER,
+                detected_answer INTEGER,
+                confirmed_answer INTEGER,
+                per_rod_predictions_json TEXT,
+                confidence_scores_json TEXT,
+                recognition_status TEXT,
+                model_version TEXT,
+                calibration_version TEXT,
+                created_at TEXT
+            )"""
+        )
+        cur = c.execute(
+            """INSERT INTO confirmed_abacus_results (
+                teacher_name, student_id, assessment_id, expected_answer, detected_answer,
+                confirmed_answer, per_rod_predictions_json, confidence_scores_json,
+                recognition_status, model_version, calibration_version, created_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                record["teacher_name"],
+                record["student_id"],
+                record["assessment_id"],
+                record["expected_answer"],
+                record["detected_answer"],
+                record["confirmed_answer"],
+                json.dumps(record["per_rod_predictions"]),
+                json.dumps(record["confidence_scores"]),
+                record["recognition_status"],
+                record["model_version"],
+                record["calibration_version"],
+                record["created_at"],
+            ),
+        )
+        record["id"] = cur.lastrowid
+    return record
