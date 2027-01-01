@@ -25,11 +25,17 @@ except ImportError:
     Image = None
     ImageOps = None
 
+# pyrefly: ignore[missing-import]
 from fastapi import FastAPI, Request
+# pyrefly: ignore[missing-import]
 from fastapi.middleware.cors import CORSMiddleware
+# pyrefly: ignore[missing-import]
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
+# pyrefly: ignore[missing-import]
 from fastapi.staticfiles import StaticFiles
+# pyrefly: ignore[missing-import]
 from fastapi.templating import Jinja2Templates
+# pyrefly: ignore[missing-import]
 from starlette.middleware.sessions import SessionMiddleware
 
 from fastapi_compat import (
@@ -1310,6 +1316,7 @@ def create_app(pin=None):
 
 
 if __name__ == "__main__":
+    # pyrefly: ignore[missing-import]
     import uvicorn
     application = create_app()
     print("Teacher PIN:", application.config["TEACHER_PIN"])
