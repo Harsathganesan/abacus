@@ -1,34 +1,31 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="card">
+<div class="card solve-header-card">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-    <div>
-      <span style="font-size:0.88rem;color:#666;">Question</span>
-      <h1 style="margin:2px 0 0;color:#8e0000;">{{ assessment.question_text }}</h1>
+    <div style="min-width:0;flex:1;">
+      <span style="font-size:0.84rem;color:#666;">Question</span>
+      <h1 style="margin:2px 0 0;color:#8e0000;font-size:clamp(1.2rem,4vw,1.7rem);word-break:break-word;">{{ assessment.question_text }}</h1>
     </div>
-    <a href="{{ url_for('my_assessments_page') }}"><button type="button" class="plain">Back to Assessments</button></a>
+    <a href="{{ url_for('my_assessments_page') }}"><button type="button" class="plain">Back</button></a>
   </div>
 </div>
 
-<div class="card">
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
-    <div>
-      <h2 style="margin:0;">Virtual Abacus</h2>
-      <p style="color:#555;margin:4px 0 0;">Tap or slide beads to move them smoothly to the center bar, then click <b>Submit</b>.</p>
-    </div>
-    <button type="button" id="reset-beads-btn" class="plain">Reset Beads</button>
+<div class="card solve-abacus-card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+    <h2 style="margin:0;font-size:1.1rem;">Virtual Abacus</h2>
+    <button type="button" id="reset-beads-btn" class="plain" style="padding:6px 12px;font-size:0.85rem;">Reset Beads</button>
   </div>
+  <div id="virtual-abacus-box" style="width:100%;overflow:hidden;"></div>
+</div>
 
-  <div id="virtual-abacus-box" style="margin:14px 0;overflow-x:auto;"></div>
-
-  <div class="form-row" style="align-items:flex-end;margin-top:14px;">
-    <div class="form-group" style="max-width:240px;">
+<div class="card solve-answer-card">
+  <h3 style="margin:0 0 10px;font-size:1.05rem;">Your Answer</h3>
+  <div class="solve-submit-stack">
+    <div class="form-group" style="width:100%;margin:0;">
       <label for="student-answer">Enter Your Answer (Optional)</label>
-      <input id="student-answer" type="number" min="0" placeholder="Type your answer">
+      <input id="student-answer" type="number" min="0" inputmode="numeric" placeholder="Type your answer" style="width:100%;box-sizing:border-box;font-size:16px;">
     </div>
-    <div>
-      <button type="button" id="submit-solve-btn" class="success large">Submit</button>
-    </div>
+    <button type="button" id="submit-solve-btn" class="success large solve-submit-btn">Submit</button>
   </div>
 
   <p id="solve-error" class="notice hidden" style="margin-top:10px;"></p>
@@ -49,6 +46,35 @@
 }
 .v-bead:hover polygon.bead-body {
   filter: brightness(1.08);
+}
+.solve-submit-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.solve-submit-btn {
+  width: 100%;
+}
+@media (min-width: 640px) {
+  .solve-submit-stack {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .solve-submit-stack .form-group {
+    max-width: 260px;
+  }
+  .solve-submit-btn {
+    width: auto;
+    min-width: 160px;
+  }
+}
+@media (max-width: 639px) {
+  .solve-header-card,
+  .solve-abacus-card,
+  .solve-answer-card {
+    padding: 12px;
+    margin-bottom: 12px;
+  }
 }
 </style>
 
@@ -82,21 +108,21 @@ function formatPlace(p) {
   return p.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
-const rodSpacing = 94;
-const padX = 28;
-const frameTop = 26;
-const frameH = 228;
-const barY = 92;
-const beadW = 62;
-const beadH = 24;
+const rodSpacing = 76;
+const padX = 18;
+const frameTop = 18;
+const frameH = 216;
+const barY = 82;
+const beadW = 54;
+const beadH = 22;
 
 function buildVirtualAbacusOnce() {
   const box = document.getElementById('virtual-abacus-box');
   const rodCount = places.length;
-  const W = Math.max(360, padX * 2 + rodCount * rodSpacing);
-  const H = 294;
+  const W = Math.max(320, padX * 2 + rodCount * rodSpacing);
+  const H = 268;
 
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${Math.max(480, W)}px;display:block;margin:auto;user-select:none;touch-action:manipulation;" xmlns="http://www.w3.org/2000/svg">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${Math.max(460, W)}px;height:auto;display:block;margin:auto;user-select:none;touch-action:manipulation;" xmlns="http://www.w3.org/2000/svg">`;
   svg += `<defs>
     <linearGradient id="beadActiveGrad" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#f28c38"/>
