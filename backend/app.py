@@ -684,34 +684,38 @@ def create_app(pin=None):
     @app.route("/api/vision/detect", methods=["POST"])
     def api_vision_detect():
         try:
-            img = decode_request_image()
-        except reader.Unreadable as exc:
-            return jsonify({"status": "UNCLEAR", "confidence": 0.0, "message": str(exc)}), 400
-        cal = db.get_active_calibration()
-        assessment_id = request.form.get("assessment_id", type=int)
-        assessment = db.query_one("SELECT * FROM abacus_assessments WHERE id=?", (assessment_id,)) if assessment_id else None
-        expected = json.loads(assessment["expected_configuration"]) if assessment else None
-        num_rods = len(expected) if expected else 3
-        result = reader.read_detailed(img, cal, num_rods=num_rods)
+            try:
+                img = decode_request_image()
+            except reader.Unreadable as exc:
+                return jsonify({"status": "UNCLEAR", "confidence": 0.0, "message": str(exc)}), 400
+            cal = db.get_active_calibration()
+            assessment_id = request.form.get("assessment_id", type=int)
+            assessment = db.get_assessment(assessment_id) if assessment_id else None
+            expected = json.loads(assessment["expected_configuration"]) if assessment else None
+            num_rods = len(expected) if expected else 3
+            result = reader.read_detailed(img, cal, num_rods=num_rods)
 
-        ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
-        if ok:
-            result["uploaded_image"] = "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+            ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+            if ok:
+                result["uploaded_image"] = "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
 
-        if expected and result.get("status") == "OK":
-            detected = {
-                place: {
-                    "upper": result["beads"][place]["upper"],
-                    "lower": result["beads"][place]["lower"],
-                    "digit": result["beads"][place]["digit"],
+            if expected and result.get("status") == "OK":
+                detected = {
+                    place: {
+                        "upper": result["beads"][place]["upper"],
+                        "lower": result["beads"][place]["lower"],
+                        "digit": result["beads"][place]["digit"],
+                    }
+                    for place in expected.keys()
+                    if place in result["beads"]
                 }
-                for place in expected.keys()
-                if place in result["beads"]
-            }
-            result["expected"] = expected
-            result["detected"] = detected
-            result["verification"] = abacus_engine.verify_configuration(expected, detected)
-        return jsonify(result)
+                result["expected"] = expected
+                result["detected"] = detected
+                result["verification"] = abacus_engine.verify_configuration(expected, detected)
+            return jsonify(result)
+        except Exception as exc:
+            logger.exception("Error in /api/vision/detect")
+            return jsonify({"status": "UNCLEAR", "confidence": 0.0, "message": f"Analysis error: {exc}"}), 500
 
     @app.route("/api/verify", methods=["POST"])
     def api_verify():
