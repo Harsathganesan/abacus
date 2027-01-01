@@ -261,7 +261,7 @@ function startLiveAnalyze() {
   tOverlay.classList.remove('hidden');
   tTimer = setInterval(() => {
     const aid = document.getElementById('teacher-check-assessment').value;
-    if (!aid || !tVideo.videoWidth || !tStream || tInFlight) return;
+    if (!tVideo.videoWidth || !tStream || tInFlight) return;
 
     const maxW = 640;
     const scale = Math.min(1, maxW / tVideo.videoWidth);
@@ -274,7 +274,7 @@ function startLiveAnalyze() {
     c.toBlob(async (blob) => {
       if (!blob) { tInFlight = false; return; }
       const fd = new FormData();
-      fd.append('assessment_id', aid);
+      if (aid) fd.append('assessment_id', aid);
       fd.append('photo', blob, 'live.jpg');
       try {
         const res = await fetch('/api/vision/detect', {
@@ -292,20 +292,26 @@ function startLiveAnalyze() {
             drawLiveOverlay(null);
           }
         }
+        const shown = det.calculated_number !== undefined ? det.calculated_number : (det.digits ? det.digits.join('') : '-');
         if (det.status === 'OK' && det.verification) {
           const v = det.verification;
           tVideo.classList.toggle('cam-correct', v.all_correct);
           tVideo.classList.toggle('cam-wrong', !v.all_correct);
           if (v.all_correct) {
             tLiveBox.className = 'big good';
-            tLiveStatus.innerHTML = `<strong>CORRECT!</strong> (${Math.round(det.confidence * 100)}% confidence)`;
+            tLiveStatus.innerHTML = `<strong>CORRECT!</strong> Detected: <b>${shown}</b> (${Math.round(det.confidence * 100)}% confidence)`;
             tLiveMistake.innerHTML = 'Your abacus bead positions match the expected answer.';
           } else {
             tLiveBox.className = 'big bad';
-            const shown = det.calculated_number !== undefined ? det.calculated_number : det.digits.join('');
             tLiveStatus.innerHTML = `<strong>WRONG!</strong> Detected: <b>${shown}</b>`;
             tLiveMistake.innerHTML = v.errors.map(e => `<div>&bull; ${e}</div>`).join('');
           }
+        } else if (det.status === 'OK') {
+          tVideo.classList.remove('cam-wrong');
+          tVideo.classList.add('cam-correct');
+          tLiveBox.className = 'big good';
+          tLiveStatus.innerHTML = `<strong>Detected Value: ${shown}</strong> (${Math.round(det.confidence * 100)}% confidence)`;
+          tLiveMistake.innerHTML = `Active rods touching center bar: <b>${det.active_rod_count || 0}</b>`;
         } else {
           tVideo.classList.remove('cam-correct', 'cam-wrong');
           tLiveBox.className = 'big unclear';
@@ -322,11 +328,10 @@ async function analyzeTeacherPhotoFile(file) {
   const errEl = document.getElementById('t-upload-error');
   errEl.classList.add('hidden');
   const aid = document.getElementById('teacher-check-assessment').value;
-  if (!aid) { errEl.textContent = 'Please select a question first.'; errEl.classList.remove('hidden'); return; }
   if (!file) { errEl.textContent = 'Please choose a photo to upload first.'; errEl.classList.remove('hidden'); return; }
 
   const fd = new FormData();
-  fd.append('assessment_id', aid);
+  if (aid) fd.append('assessment_id', aid);
   fd.append('photo', file, 'upload.jpg');
 
   const res = await fetch('/api/vision/detect', {
@@ -360,7 +365,7 @@ async function analyzeTeacherPhotoFile(file) {
     rodWrap.innerHTML = '';
   }
 
-  if (det.status !== 'OK' || !det.verification) {
+  if (det.status !== 'OK') {
     box.className = 'big unclear';
     box.innerHTML = `<strong>${det.message}</strong>${det.reason ? `<div style="font-size:0.9rem;margin-top:4px;">${det.reason}</div>` : ''}`;
     document.getElementById('t-expected-svg').innerHTML = '';
@@ -368,9 +373,17 @@ async function analyzeTeacherPhotoFile(file) {
     return;
   }
 
+  const shownVal = (det.calculated_number !== undefined) ? det.calculated_number : det.digits.join('');
+  if (!det.verification) {
+    box.className = 'big good';
+    box.innerHTML = `<strong>Detected Value: ${shownVal}</strong> &middot; Active Rods Touching Bar: <b>${det.active_rod_count || 0}</b> (Confidence: ${Math.round(det.confidence * 100)}%)`;
+    document.getElementById('t-expected-svg').innerHTML = '<p style="color:#666;">Select a question above to compare expected beads.</p>';
+    renderAbacusSVG(document.getElementById('t-detected-svg'), det.beads, { allCorrect: true });
+    return;
+  }
+
   const v = det.verification;
   const errorRods = v.rods.filter(r => !r.correct).map(r => r.place);
-  const shownVal = (det.calculated_number !== undefined) ? det.calculated_number : det.digits.join('');
   box.className = `big ${v.all_correct ? 'good' : 'bad'}`;
   box.innerHTML = `<strong>${v.all_correct ? 'CORRECT!' : 'WRONG!'}</strong>
     Detected: <b>${shownVal}</b> &middot; Active Rods Touching Bar: <b>${det.active_rod_count || 0}</b> (Confidence: ${Math.round(det.confidence * 100)}%)
