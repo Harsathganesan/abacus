@@ -3,7 +3,9 @@ import base64
 import logging
 from itertools import groupby
 
+# pyrefly: ignore[missing-import]
 import cv2
+# pyrefly: ignore[missing-import]
 import numpy as np
 
 import abacus_engine

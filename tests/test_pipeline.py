@@ -226,7 +226,9 @@ def test_yolo_5class_segmentation_dataset_and_config():
 
 
 def test_vertical_portrait_soroban_auto_orientation():
+    # pyrefly: ignore[missing-import]
     import cv2
+    # pyrefly: ignore[missing-import]
     import reader
 
     ref_path = os.path.join(os.path.dirname(__file__), "..", "frontend", "static", "reference_soroban.jpg")
@@ -358,7 +360,9 @@ def test_yolo_5class_segmentation_dataset_and_config():
 
 
 def test_vertical_portrait_soroban_auto_orientation():
+    # pyrefly: ignore[missing-import]
     import cv2
+    # pyrefly: ignore[missing-import]
     import reader
 
     ref_path = os.path.join(os.path.dirname(__file__), "..", "frontend", "static", "reference_soroban.jpg")
