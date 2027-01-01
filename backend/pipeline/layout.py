@@ -1,4 +1,5 @@
 """Find reckoning bar and rods in the warped board and assign each bead mask to a rod/deck."""
+# pyrefly: ignore[missing-import]
 import numpy as np
 import reader
 

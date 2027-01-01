@@ -1,6 +1,8 @@
 """Instance mask extraction per bead (YOLO26n-seg single class 'bead' when trained, else OpenCV)."""
 import os
+# pyrefly: ignore[missing-import]
 import cv2
+# pyrefly: ignore[missing-import]
 import numpy as np
 import reader
 
@@ -11,6 +13,7 @@ def get_bead_model_status():
     """Report whether custom YOLO26n-seg ('bead') weights exist."""
     exists = os.path.isfile(SEG_WEIGHTS_PATH)
     try:
+        # pyrefly: ignore[missing-import]
         import ultralytics  # noqa: F401
         ultralytics_ok = True
     except ImportError:
@@ -27,6 +30,7 @@ def detect_bead_masks(board):
     status = get_bead_model_status()
     if status["model_loaded"]:
         try:
+            # pyrefly: ignore[missing-import]
             from ultralytics import YOLO
             model = YOLO(SEG_WEIGHTS_PATH)
             preds = model.predict(board, verbose=False)

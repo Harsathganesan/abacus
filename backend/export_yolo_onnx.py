@@ -12,6 +12,7 @@ def export_onnx(weights_path, imgsz=640):
     if not os.path.isfile(weights_path):
         raise FileNotFoundError(f"Trained weights not found at {weights_path}. Train model first.")
     try:
+        # pyrefly: ignore[missing-import]
         from ultralytics import YOLO
     except ImportError as exc:
         raise RuntimeError("Install 'ultralytics' to export ONNX.") from exc

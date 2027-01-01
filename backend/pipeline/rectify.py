@@ -1,5 +1,7 @@
 """Perspective rectification and inverse warp mapping."""
+# pyrefly: ignore[missing-import]
 import cv2
+# pyrefly: ignore[missing-import]
 import numpy as np
 
 

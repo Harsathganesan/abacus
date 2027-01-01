@@ -2,13 +2,18 @@
 import os
 import sys
 
+# pyrefly: ignore[missing-import]
 import numpy as np
+# pyrefly: ignore[missing-import]
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
-from pipeline.contact import decide_rod_states, measure_edge_gap
+# pyrefly: ignore[missing-import]
+from pipeline.contact import decide_rod_states
+# pyrefly: ignore[missing-import]
 from pipeline.tracker import TemporalBeadTracker
+# pyrefly: ignore[missing-import]
 from pipeline.value import compute_abacus_value
 
 

@@ -1,5 +1,6 @@
 """Board corner detection (YOLO26n-pose when trained, OpenCV contour or manual 4-tap fallback)."""
 import os
+# pyrefly: ignore[missing-import]
 import numpy as np
 import reader
 
@@ -14,6 +15,7 @@ def find_board_corners(img, manual_corners=None):
 
     if os.path.isfile(POSE_WEIGHTS_PATH):
         try:
+            # pyrefly: ignore[missing-import]
             from ultralytics import YOLO
             model = YOLO(POSE_WEIGHTS_PATH)
             preds = model.predict(img, verbose=False)

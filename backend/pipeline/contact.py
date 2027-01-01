@@ -1,4 +1,5 @@
 """Edge-to-edge mask contact decisions per rod (1 upper, 4 lower, ACTIVE/INACTIVE/UNCERTAIN)."""
+# pyrefly: ignore[missing-import]
 import numpy as np
 
 
