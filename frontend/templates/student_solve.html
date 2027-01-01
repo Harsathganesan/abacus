@@ -47,7 +47,7 @@
     </div>
     <div class="cam-wrap">
       <video id="student-video" autoplay playsinline muted style="margin-top:10px;"></video>
-      <div class="abacus-guide-box" aria-hidden="true"><span>Align full abacus here</span></div>
+      <div class="abacus-guide-box" style="width:92%;height:44%;top:28%;left:4%;" aria-hidden="true"><span>Align full horizontal abacus &amp; all rods inside</span></div>
     </div>
     <p id="cam-status" class="guidance-pill" style="margin-top:8px;">Starting camera...</p>
   </div>
@@ -164,7 +164,7 @@ async function startCamera() {
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: {
-        width: { ideal: 960 }, height: { ideal: 540 },
+        width: { ideal: 1280 }, height: { ideal: 720 },
         facingMode: { ideal: facingMode },
         advanced: [{ focusMode: 'continuous' }]
       }

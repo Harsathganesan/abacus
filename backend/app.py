@@ -72,9 +72,15 @@ def _decode_bytes(data, source="upload"):
 
 
 def _load_submission_image(img_ref):
-    """Load stored submission image from Cloudinary URL or local CAPTURE_DIR."""
+    """Load stored submission image from data URL, Cloudinary URL, or local CAPTURE_DIR."""
     if not img_ref:
         return None
+    if img_ref.startswith("data:image/") and "," in img_ref:
+        try:
+            raw = base64.b64decode(img_ref.split(",", 1)[1])
+            return cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        except Exception:
+            return None
     if img_ref.startswith(("http://", "https://")):
         try:
             with urllib.request.urlopen(img_ref, timeout=10) as resp:

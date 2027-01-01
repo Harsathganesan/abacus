@@ -72,7 +72,7 @@ if (box) renderAbacusSVG(box, JSON.parse(box.dataset.expected));
     <div>
       <h3>Student's Uploaded Image</h3>
       {% if sub.image %}
-      {% set img_src = sub.image if sub.image.startswith('http') else url_for('uploaded_file', filename=sub.image) %}
+      {% set img_src = sub.image if (sub.image.startswith('http') or sub.image.startswith('data:')) else url_for('uploaded_file', filename=sub.image) %}
       <img src="{{ img_src }}" alt="Student abacus" style="max-width:100%;border-radius:10px;border:2px solid #e2e8f0;">
       {% else %}
       <p>No image uploaded.</p>
@@ -128,7 +128,7 @@ if (expBox && detBox) {
   const allOk = expBox.dataset.ok === '1';
   const errRods = JSON.parse(detBox.dataset.errors || '[]');
   renderAbacusSVG(expBox, JSON.parse(expBox.dataset.expected), { allCorrect: allOk });
-  renderAbacusSVG(detBox, JSON.parse(detBox.dataset.detected), { errorRods, allCorrect: allOk });
+  renderAbacusSVG(detBox, JSON.parse(detBox.dataset.detected), { errorRods: errRods, allCorrect: allOk });
 }
 
 const reverifyBtn = document.getElementById('reverify-btn');

@@ -1,4 +1,5 @@
-"""Image storage helper: uploads to Cloudinary when configured, with local fallback."""
+"""Image storage helper: uploads to Cloudinary when configured, with data-URL/local fallback."""
+import base64
 import os
 import secrets
 
@@ -8,8 +9,8 @@ import config
 
 
 def save_abacus_image(img):
-    """Save an OpenCV image to Cloudinary (returning secure URL) or local CAPTURE_DIR."""
-    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+    """Save an OpenCV image to Cloudinary, data URL (on Vercel), or local CAPTURE_DIR."""
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
     if not ok:
         return None
 
@@ -34,6 +35,15 @@ def save_abacus_image(img):
                 return res["secure_url"]
         except Exception:
             pass
+
+    if os.environ.get("VERCEL"):
+        # Ephemeral /tmp files 404 across serverless containers; store compact data URL in DB
+        h, w = img.shape[:2]
+        scale = min(1.0, 900.0 / max(h, w))
+        small = cv2.resize(img, None, fx=scale, fy=scale) if scale < 1.0 else img
+        ok2, buf2 = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 76])
+        if ok2:
+            return "data:image/jpeg;base64," + base64.b64encode(buf2.tobytes()).decode("ascii")
 
     os.makedirs(config.CAPTURE_DIR, exist_ok=True)
     name = secrets.token_hex(8) + ".jpg"
