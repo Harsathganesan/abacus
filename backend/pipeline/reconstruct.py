@@ -1,5 +1,6 @@
 """Exact-geometry physical Soroban to virtual abacus reconstruction."""
 import base64
+# pyrefly: ignore[missing-import]
 import cv2
 
 import abacus_engine

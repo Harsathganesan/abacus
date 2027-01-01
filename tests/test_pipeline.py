@@ -165,8 +165,10 @@ def test_reconstruct_api_on_real_and_synthetic_photos():
 def test_reconstruct_api_on_real_and_synthetic_photos():
     import io
     import re
+    # pyrefly: ignore[missing-import]
     import cv2
     import app as backend_app
+    # pyrefly: ignore[missing-import]
     import synth
 
     fl = backend_app.create_app()
