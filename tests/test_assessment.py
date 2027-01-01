@@ -602,6 +602,7 @@ def test_calculate_from_rods_and_evaluate():
 
 
 def test_yolo_pipeline_status_dataset_and_opencv_baseline(tmp_path):
+    # pyrefly: ignore[missing-import]
     import yolo_detector
 
     status = yolo_detector.get_model_status(str(tmp_path / "missing.pt"))
@@ -738,6 +739,10 @@ def test_virtual_abacus_student_submission_and_teacher_verify(client):
     assert ver["status"] == "VERIFIED"
     assert ver["mode"] == "virtual"
     assert ver["verification"]["overall_status"] == "CORRECT"
+
+    subs_page = client.get("/student/submissions")
+    assert subs_page.status_code == 200
+    assert "My Submissions" in subs_page.get_data(as_text=True)
 
     # Teacher views verified submission in history detail
     sub_id = db.query_one("SELECT MAX(id) AS n FROM assessment_attempts")["n"]

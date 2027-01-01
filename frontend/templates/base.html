@@ -31,6 +31,7 @@
         {% else %}
           <a href="{{ url_for('student_dashboard_page') }}" class="side-link {{ 'active' if request.path == '/student/dashboard' else '' }}">Dashboard</a>
           <a href="{{ url_for('my_assessments_page') }}" class="side-link {{ 'active' if request.path.startswith('/my-assessments') or request.path.startswith('/student/solve') else '' }}">Assessments</a>
+          <a href="{{ url_for('student_submissions_page') }}" class="side-link {{ 'active' if request.path == '/student/submissions' else '' }}">Submissions</a>
           <a href="{{ url_for('student_profile_page') }}" class="side-link {{ 'active' if request.path == '/student/profile' else '' }}">Profile</a>
         {% endif %}
       </nav>

@@ -435,6 +435,23 @@ def create_app(pin=None):
             return redirect(url_for("login"))
         return render_template("student_profile.html", student=student, stats=stats)
 
+    @app.route("/student/submissions")
+    def student_submissions_page():
+        sid = session.get("student_id")
+        if not sid:
+            return redirect(url_for("login"))
+        assessments = db.get_student_assessments(sid) or []
+        submissions = []
+        for a in assessments:
+            for at in (a.get("attempts") or []):
+                submissions.append({
+                    "question": a.get("question_text", ""),
+                    "attempt_number": at.get("attempt_number"),
+                    "created_at": (at.get("created_at") or "").split(" ")[0] or "-",
+                })
+        submissions.sort(key=lambda s: (s["created_at"], s["attempt_number"] or 0), reverse=True)
+        return render_template("student_submissions.html", submissions=submissions)
+
     @app.route("/my-assessments")
     def my_assessments_page():
         students = db.list_students_with_stats()

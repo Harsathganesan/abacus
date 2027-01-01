@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1 style="margin:0 0 12px;color:#8e0000;">My Submissions</h1>
+  {% if submissions %}
+  <table>
+    <tr><th>Question</th><th>Attempt</th><th>Status</th><th>Date</th></tr>
+    {% for s in submissions %}
+    <tr>
+      <td><strong>{{ s.question[:45] ~ ('...' if s.question|length > 45 else '') }}</strong></td>
+      <td>#{{ s.attempt_number }}</td>
+      <td><span class="badge">Submitted to Teacher</span></td>
+      <td>{{ s.created_at }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p style="color:#666;">No submissions yet. Open Assessments to solve a sum and submit your virtual abacus.</p>
+  {% endif %}
+</div>
+{% endblock %}

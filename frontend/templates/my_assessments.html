@@ -2,11 +2,7 @@
 {% block content %}
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <h1 style="margin:0;color:#8e0000;">Assessments</h1>
-      <button type="button" id="tab-assessments-btn" class="primary">Assessments</button>
-      <button type="button" id="tab-submissions-btn" class="plain">Submissions</button>
-    </div>
+    <h1 style="margin:0;color:#8e0000;">Assessments</h1>
     <div class="form-row" style="align-items:center;gap:8px;">
       <div class="form-group" style="min-width:160px;">
         <label for="date-filter" style="font-size:0.82rem;">Filter by Date</label>
@@ -17,58 +13,13 @@
   </div>
 
   <div id="student-assessments-table" data-student-id="{{ selected_student or '' }}" style="margin-top:14px;">Loading assessments...</div>
-  <div id="student-submissions-table" class="hidden" style="margin-top:14px;"></div>
 </div>
 
 <script>
 const box = document.getElementById('student-assessments-table');
-const subBox = document.getElementById('student-submissions-table');
-const tabAssessBtn = document.getElementById('tab-assessments-btn');
-const tabSubBtn = document.getElementById('tab-submissions-btn');
 const studentId = box.dataset.studentId;
 const dateFilter = document.getElementById('date-filter');
 let allItems = [];
-
-function renderSubmissions() {
-  const rows = [];
-  allItems.forEach(a => {
-    (a.attempts || []).forEach(at => {
-      rows.push({
-        question: a.question_text || '',
-        attempt: at.attempt_number,
-        date: (at.created_at || '').split(' ')[0] || '-',
-      });
-    });
-  });
-  if (!rows.length) {
-    subBox.innerHTML = '<p>No submissions yet.</p>';
-    return;
-  }
-  subBox.innerHTML = `<table>
-    <tr><th>Question</th><th>Attempt</th><th>Status</th><th>Date</th></tr>
-    ${rows.map(r => `<tr>
-      <td><strong>${r.question.length > 40 ? r.question.slice(0, 40) + '...' : r.question}</strong></td>
-      <td>#${r.attempt}</td>
-      <td><span class="badge">Submitted to Teacher</span></td>
-      <td>${r.date}</td>
-    </tr>`).join('')}
-  </table>`;
-}
-
-tabAssessBtn.addEventListener('click', () => {
-  tabAssessBtn.className = 'primary';
-  tabSubBtn.className = 'plain';
-  box.classList.remove('hidden');
-  subBox.classList.add('hidden');
-});
-
-tabSubBtn.addEventListener('click', () => {
-  tabSubBtn.className = 'primary';
-  tabAssessBtn.className = 'plain';
-  subBox.classList.remove('hidden');
-  box.classList.add('hidden');
-  renderSubmissions();
-});
 
 function renderList() {
   const chosenDate = dateFilter.value;
