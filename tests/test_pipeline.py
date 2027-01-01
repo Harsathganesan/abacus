@@ -1,0 +1,104 @@
+"""Unit tests for modular pipeline (contact.py, value.py, tracker.py) using synthetic masks."""
+import os
+import sys
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
+
+from pipeline.contact import decide_rod_states, measure_edge_gap
+from pipeline.tracker import TemporalBeadTracker
+from pipeline.value import compute_abacus_value
+
+
+def _mask_inst(y1, y2, x1=10, x2=50, h=280, w=100):
+    m = np.zeros((h, w), dtype=np.uint8)
+    m[int(y1):int(y2), int(x1):int(x2)] = 255
+    return {"mask": m, "bbox": (int(x1), int(y1), int(x2), int(y2)), "confidence": 0.99}
+
+
+def _build_rod_masks(digit, bar_top=70, bar_bot=85, bead_h=30):
+    """Build synthetic 1-upper + 4-lower bead masks for any digit 0-9."""
+    u_active = 1 if digit >= 5 else 0
+    l_active = digit - 5 if digit >= 5 else digit
+
+    # Upper bead: touching bar_top if active, else 20px away (0.67 * bead_h)
+    if u_active:
+        upper = [_mask_inst(bar_top - bead_h - 1, bar_top - 1)]
+    else:
+        upper = [_mask_inst(bar_top - bead_h - 22, bar_top - 22)]
+
+    # Lower beads 1..4: active ones packed touching bar_bot, inactive ones 25px below
+    lower = []
+    cur_y = bar_bot + 1
+    for i in range(4):
+        if i == l_active:
+            cur_y += 24  # clear gap (> 0.38 * 30 = 11.4px)
+        lower.append(_mask_inst(cur_y, cur_y + bead_h))
+        cur_y += bead_h + 1
+    return upper, lower
+
+
+@pytest.mark.parametrize("digit", list(range(10)))
+def test_contact_and_value_all_digits_0_to_9(digit):
+    upper, lower = _build_rod_masks(digit)
+    rod = decide_rod_states(upper, lower, bar_top=70, bar_bot=85, median_bead_h=30.0)
+    assert rod["status"] == "OK"
+    assert rod["upper_count"] == 1
+    assert rod["lower_count"] == 4
+    res = compute_abacus_value({0: rod}, units_rod_idx=0)
+    assert res["status"] == "OK"
+    assert res["number"] == digit
+
+
+def test_near_touch_between_thresholds_is_uncertain_and_rescan():
+    # Gap = 9.5px with median_bead_h = 30 -> 0.317 (between touch=0.25 and apart=0.38)
+    upper = [_mask_inst(70 - 30 - 20, 70 - 20)]  # clearly apart
+    lower = [
+        _mask_inst(85 + 9.5, 85 + 9.5 + 30),
+        _mask_inst(135, 165),
+        _mask_inst(166, 196),
+        _mask_inst(197, 227),
+    ]
+    rod = decide_rod_states(upper, lower, bar_top=70, bar_bot=85, median_bead_h=30.0)
+    assert rod["has_uncertain"] is True
+    assert rod["lower_beads"][0]["state"] == "UNCERTAIN"
+    assert rod["status"] == "RESCAN_REQUIRED"
+
+    val = compute_abacus_value({0: rod}, units_rod_idx=0)
+    assert val["status"] == "RESCAN REQUIRED"
+    assert val["number"] is None
+
+
+def test_missing_bead_returns_rescan_required():
+    upper = [_mask_inst(18, 48)]
+    lower = [_mask_inst(130, 160), _mask_inst(161, 191), _mask_inst(192, 222)]  # only 3 lower
+    rod = decide_rod_states(upper, lower, bar_top=70, bar_bot=85, median_bead_h=30.0)
+    assert rod["structure_valid"] is False
+    assert rod["status"] == "RESCAN_REQUIRED"
+    assert compute_abacus_value({0: rod}, units_rod_idx=0)["status"] == "RESCAN REQUIRED"
+
+
+def test_multi_rod_value_and_units_rod_selection():
+    u5, l5 = _build_rod_masks(5)
+    u3, l3 = _build_rod_masks(3)
+    u7, l7 = _build_rod_masks(7)
+    rods = {
+        0: decide_rod_states(u5, l5, 70, 85, 30.0),
+        1: decide_rod_states(u3, l3, 70, 85, 30.0),
+        2: decide_rod_states(u7, l7, 70, 85, 30.0),
+    }
+    assert compute_abacus_value(rods, units_rod_idx=2)["number"] == 537
+    assert compute_abacus_value(rods, units_rod_idx=1)["number"] == 53
+
+
+def test_temporal_tracker_4_of_5_smoothing():
+    tr = TemporalBeadTracker(window=5, agree_count=4)
+    assert tr.update("r1_u0", "INACTIVE") == "INACTIVE"
+    # 3 frames ACTIVE is not enough to flip (needs 4 of 5)
+    assert tr.update("r1_u0", "ACTIVE") == "INACTIVE"
+    assert tr.update("r1_u0", "ACTIVE") == "INACTIVE"
+    assert tr.update("r1_u0", "ACTIVE") == "INACTIVE"
+    # 4th frame ACTIVE flips state
+    assert tr.update("r1_u0", "ACTIVE") == "ACTIVE"
