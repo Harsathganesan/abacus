@@ -3,6 +3,7 @@ uvicorn
 python-multipart
 itsdangerous
 jinja2
+werkzeug
 numpy
 pillow
 opencv-python; sys_platform != 'linux'
