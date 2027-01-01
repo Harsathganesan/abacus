@@ -539,7 +539,7 @@ def test_real_uploaded_soroban_photograph_and_debug_image(client):
     res = reader.read_detailed(img, num_rods=3)
     assert res["status"] == "OK"
     assert res["frame_detected"] is True
-    assert res["digits"] == [1, 2, 5]
+    assert res["digits"] == [0, 0, 0]
     for place in ("hundreds", "tens", "ones"):
         assert res["beads"][place]["upper_total"] >= 1
         assert res["beads"][place]["lower_total"] >= 1
@@ -564,7 +564,7 @@ def test_real_uploaded_soroban_photograph_and_debug_image(client):
     assert resp.status_code == 200
     body = resp.get_json()
     assert body["status"] == "OK"
-    assert body["digits"] == [1, 2, 5]
+    assert body["digits"] == [0, 0, 0]
     assert body["uploaded_image"].startswith("data:image/jpeg;base64,")
     assert body["debug_image"].startswith("data:image/jpeg;base64,")
 

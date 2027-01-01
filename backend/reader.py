@@ -349,7 +349,7 @@ def _find_bar_13rod(board, mask):
     row_sx = sx[:, margin:-margin].mean(axis=1)
 
     min_h = max(6, int(round(0.025 * bh)))
-    max_h = max(min_h + 4, int(round(0.14 * bh)))
+    max_h = max(min_h + 4, int(round(0.095 * bh)))
     best_s = -1.0
     best_bar = None
 
@@ -374,6 +374,61 @@ def _find_bar_13rod(board, mask):
         logger.warning("13-rod reckoning bar not found in rows %d..%d.", top, bot)
         raise Unreadable("Reckoning bar could not be identified clearly.")
     return best_bar
+
+
+def _fit_bar_lines(board, mask, bar):
+    """Fit linear top/bottom reckoning bar lines across x using per-slice bar detection."""
+    bh, bw = board.shape[:2]
+    grey = cv2.cvtColor(board, cv2.COLOR_BGR2GRAY)
+    v = cv2.cvtColor(board, cv2.COLOR_BGR2HSV)[:, :, 2]
+    sy = np.abs(cv2.Sobel(grey, cv2.CV_64F, 0, 1, ksize=3))
+    sx = np.abs(cv2.Sobel(grey, cv2.CV_64F, 1, 0, ksize=3))
+    non_bead = (mask == 0)
+
+    margin = max(12, int(0.05 * bw))
+    n_slices = 5
+    slice_w = max(24, (bw - 2 * margin) // n_slices)
+    top_s = max(10, int(0.14 * bh))
+    bot_s = min(bh - 20, int(0.50 * bh))
+    min_h = max(6, int(round(0.025 * bh)))
+    max_h = max(min_h + 4, int(round(0.095 * bh)))
+
+    xs, y_tops, y_bots = [], [], []
+    for k in range(n_slices):
+        x1 = margin + k * slice_w
+        x2 = min(bw - margin, x1 + slice_w)
+        if x2 - x1 < 16:
+            continue
+        cx = 0.5 * (x1 + x2)
+        m_sl = mask[:, x1:x2]
+        v_sl = v[:, x1:x2]
+        nb_sl = non_bead[:, x1:x2]
+        r_sy = np.array([float(sy[y, x1:x2][nb_sl[y]].mean()) if nb_sl[y].any() else 0.0 for y in range(bh)])
+        r_sx = sx[:, x1:x2].mean(axis=1)
+
+        best_sc, best_pair = -1.0, None
+        for y1 in range(top_s, bot_s - min_h):
+            for y2 in range(y1 + min_h, min(bot_s, y1 + max_h)):
+                if (m_sl[y1:y2] > 0).mean() > 0.14:
+                    continue
+                if (v_sl[y1:y2] < 130).mean() < 0.65:
+                    continue
+                edge_s = float(r_sy[max(0, y1 - 1):min(bh, y1 + 2)].max() + r_sy[max(0, y2 - 1):min(bh, y2 + 2)].max())
+                int_sx = float(r_sx[y1 + 2:y2 - 2].mean()) if (y2 - y1) > 5 else 20.0
+                # Prefer the lower solid bar band (closer to lower deck) over upper bead gap
+                sc = (edge_s / (10.0 + int_sx)) + 0.08 * y2
+                if sc > best_sc:
+                    best_sc, best_pair = sc, (y1, y2)
+        if best_pair is not None:
+            xs.append(cx)
+            y_tops.append(float(best_pair[0]))
+            y_bots.append(float(best_pair[1]))
+
+    if len(xs) >= 3:
+        m_t, c_t = np.polyfit(xs, y_tops, 1)
+        m_b, c_b = np.polyfit(xs, y_bots, 1)
+        return (float(m_t), float(c_t)), (float(m_b), float(c_b))
+    return (0.0, float(bar[0])), (0.0, float(bar[1]))
 
 
 def _nms_boxes(boxes, iou_thresh=0.35, min_dy=None):
@@ -709,6 +764,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
     bh, bw = board.shape[:2]
     full_mask, full_hsv, full_lab = segment_orange_beads_hsv_lab(board, relax_dark=True, return_parts=True)
     bar = _find_bar_13rod(board, full_mask)
+    (m_top, c_top), (m_bot, c_bot) = _fit_bar_lines(board, full_mask, bar)
     all_rod_x, rod_spacing = _detect_rods_auto(board, full_mask, bar)
     n_rods = len(all_rod_x)
 
@@ -730,6 +786,9 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
     debug_table = []
 
     for idx in range(n_rods):
+        rx = all_rod_x[idx]
+        rod_bar_top = m_top * rx + c_top
+        rod_bar_bot = m_bot * rx + c_bot
         u_boxes_raw = sorted(upper_by_rod.get(idx, []), key=lambda b: b[1])
         l_boxes_raw = sorted(lower_by_rod.get(idx, []), key=lambda b: b[1])
 
@@ -738,7 +797,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
         u_coords = []
         upper_gap = None
         for bi, (x1, y1, x2, y2) in enumerate(u_boxes_raw):
-            gap = max(0.0, float(bar[0] - y2))
+            gap = max(0.0, float(rod_bar_top - y2))
             if bi == 0:
                 upper_gap = round(gap, 1)
             is_act = gap < touch_thresh
@@ -758,7 +817,7 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
         chain_ok = True
         prev_y2 = None
         for bi, (x1, y1, x2, y2) in enumerate(l_boxes_raw):
-            gap = max(0.0, float(y1 - bar[1])) if bi == 0 else max(0.0, float(y1 - prev_y2))
+            gap = max(0.0, float(y1 - rod_bar_bot)) if bi == 0 else max(0.0, float(y1 - prev_y2))
             lower_gaps.append(round(gap, 1))
             if chain_ok and gap < touch_thresh:
                 is_act = True
