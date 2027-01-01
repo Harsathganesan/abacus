@@ -290,9 +290,10 @@ async function analyzeTeacherPhotoFile(file) {
 
   const v = det.verification;
   const errorRods = v.rods.filter(r => !r.correct).map(r => r.place);
+  const shownVal = (det.calculated_number !== undefined) ? det.calculated_number : det.digits.join('');
   box.className = `big ${v.all_correct ? 'good' : 'bad'}`;
   box.innerHTML = `<strong>${v.all_correct ? 'CORRECT!' : 'WRONG!'}</strong>
-    Detected: <b>${det.digits.join('')}</b> (Confidence: ${Math.round(det.confidence * 100)}%)
+    Detected: <b>${shownVal}</b> &middot; Active Rods Touching Bar: <b>${det.active_rod_count || 0}</b> (Confidence: ${Math.round(det.confidence * 100)}%)
     ${v.all_correct ? '<div>Your abacus arrangement is correct.</div>' : `<div style="margin-top:6px;">${v.errors.join(' ')}</div>`}`;
 
   renderAbacusSVG(document.getElementById('t-expected-svg'), det.expected, { allCorrect: v.all_correct });

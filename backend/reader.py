@@ -868,11 +868,24 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
 
     center_idx = 8 if n_rods == 15 else (6 if n_rods >= 7 else (n_rods - 1))
     start_idx = max(0, center_idx - num_rods + 1)
-    target_indices = list(range(start_idx, center_idx + 1))
+    active_indices = [i for i in range(center_idx + 1) if rods_info[i]["digit"] > 0]
+    eff_start_idx = min(start_idx, min(active_indices)) if active_indices else start_idx
+    target_indices = list(range(eff_start_idx, center_idx + 1))
     target_xs = [all_rod_x[i] for i in target_indices]
     places = abacus_engine.place_names_for_digits(len(target_indices))
 
-    full_num_str = "".join(
+    calculated_number = int("".join(str(rods_info[i]["digit"]) for i in target_indices)) if target_indices else 0
+    active_rods = [
+        {
+            "rod_number": i + 1,
+            "upper": rods_info[i]["upper"],
+            "lower": rods_info[i]["lower"],
+            "digit": rods_info[i]["digit"],
+        }
+        for i in range(n_rods)
+        if rods_info[i]["digit"] > 0
+    ]
+    full_num_str = str(calculated_number) if all(rods_info[i]["valid"] for i in target_indices) else "".join(
         str(rods_info[i]["digit"]) if rods_info[i]["valid"] else "?" for i in target_indices
     )
 
@@ -927,8 +940,13 @@ def _read_13rod_board(board, cal, num_rods=3, orig_img=None, touch_ratio=None):
         exc.debug_table = debug_table
         raise exc
 
-    logger.info("13-rod detection OK: digits=%s rod_xs=%s bar=%s table=%s", digits, target_xs, bar, debug_table)
-    return bar, target_xs, places, beads, digits, confs, debug_b64, debug_images, rod_details, debug_table
+    logger.info("13-rod detection OK: digits=%s calc=%s active_rods=%d bar=%s",
+                digits, calculated_number, len(active_rods), bar)
+    return (
+        bar, target_xs, places, beads, digits, confs,
+        debug_b64, debug_images, rod_details, debug_table,
+        calculated_number, active_rods,
+    )
 
 
 def read_detailed(img, calibration=None, num_rods=3, touch_ratio=None):
@@ -999,9 +1017,15 @@ def read_detailed(img, calibration=None, num_rods=3, touch_ratio=None):
         debug_images = {}
         rod_details = []
         debug_table = []
+        calculated_number = 0
+        active_rods = []
 
         if is_13rod:
-            bar, target_xs, _, beads, digits, rod_confs, debug_b64, debug_images, rod_details, debug_table = _read_13rod_board(
+            (
+                bar, target_xs, _, beads, digits, rod_confs,
+                debug_b64, debug_images, rod_details, debug_table,
+                calculated_number, active_rods,
+            ) = _read_13rod_board(
                 board, cal, num_rods=num_rods, orig_img=img, touch_ratio=touch_ratio
             )
             board_size = [910, 280]
@@ -1032,6 +1056,14 @@ def read_detailed(img, calibration=None, num_rods=3, touch_ratio=None):
                     "boxes": rod_info["boxes"],
                     "valid": True,
                 })
+                if rod_info["digit"] > 0:
+                    active_rods.append({
+                        "rod_number": idx + 1,
+                        "upper": rod_info["upper"],
+                        "lower": rod_info["lower"],
+                        "digit": rod_info["digit"],
+                    })
+            calculated_number = int("".join(str(d) for d in digits)) if digits else 0
             board_size = [cal["width"], cal["height"]]
             rod_x_out = list(cal["rod_x"])
             debug_b64 = _encode_debug_image_b64(
@@ -1073,6 +1105,9 @@ def read_detailed(img, calibration=None, num_rods=3, touch_ratio=None):
             "rod_x": rod_x_out,
             "board_size": board_size,
             "digits": digits,
+            "calculated_number": calculated_number,
+            "active_rod_count": len(active_rods),
+            "active_rods": active_rods,
             "beads": beads,
             "rod_details": rod_details,
             "debug_table": debug_table,
