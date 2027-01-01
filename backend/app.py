@@ -1,4 +1,4 @@
-"""Flask application for exercises, assessments, camera verification, calibration and dashboard."""
+"""FastAPI application for exercises, assessments, camera verification, calibration and dashboard."""
 import base64
 import io
 import json
@@ -24,10 +24,30 @@ try:
 except ImportError:
     Image = None
     ImageOps = None
-# pyrefly: ignore[missing-import]
-from flask import (Flask, Response, abort, flash, jsonify, redirect,
-                   render_template, request, send_from_directory, session,
-                   url_for)
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from fastapi_compat import (
+    _CompatTestClient,
+    _UploadedFileWrapper,
+    abort,
+    flash,
+    get_flashed_messages,
+    jsonify,
+    make_render_template,
+    make_url_for,
+    redirect,
+    request,
+    reset_request_context,
+    send_from_directory,
+    session,
+    set_request_context,
+)
 
 import abacus_engine
 import config
@@ -124,23 +144,108 @@ def decode_request_image():
 
 
 def create_app(pin=None):
-    app = Flask(
-        __name__,
-        template_folder=config.TEMPLATE_DIR,
-        static_folder=config.STATIC_DIR,
-    )
-    app.config.update(SECRET_KEY=os.environ.get("SECRET_KEY") or "abacus-assessment-session-key-v1",
-                      MAX_CONTENT_LENGTH=config.MAX_CONTENT_LENGTH,
-                      SESSION_COOKIE_SAMESITE="Lax",
-                      TEMPLATES_AUTO_RELOAD=True)
-    app.json.sort_keys = False
+    app = FastAPI(title="BrainyGo Abacus API")
     pin = pin or os.environ.get("TEACHER_PIN") or "%06d" % secrets.randbelow(10 ** 6)
-    app.config["TEACHER_PIN"] = pin
-    app.config["DB_INIT_ERROR"] = None
+    db_init_error = None
     try:
         db.init()
     except Exception as exc:
-        app.config["DB_INIT_ERROR"] = str(exc)
+        db_init_error = str(exc)
+
+    app.config = {
+        "TEACHER_PIN": pin,
+        "DB_INIT_ERROR": db_init_error,
+    }
+    app.state.TEACHER_PIN = pin
+    app.state.DB_INIT_ERROR = db_init_error
+    app.test_client = lambda: _CompatTestClient(app)
+
+    templates = Jinja2Templates(directory=config.TEMPLATE_DIR)
+    url_for = make_url_for(app)
+    render_template = make_render_template(templates)
+
+    def token():
+        session.setdefault("csrf", secrets.token_hex(16))
+        return session["csrf"]
+
+    templates.env.globals["csrf_token"] = token
+    templates.env.globals["get_flashed_messages"] = get_flashed_messages
+    templates.env.globals["url_for"] = url_for
+
+    app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
+
+    @app.middleware("http")
+    async def _request_context_and_csrf(raw_request: Request, call_next):
+        raw_body = await raw_request.body()
+        form_dict = {}
+        files_dict = {}
+        ct = (raw_request.headers.get("content-type") or "").lower()
+        if "multipart/form-data" in ct or "application/x-www-form-urlencoded" in ct:
+            try:
+                parsed_form = await raw_request.form()
+                for k, v in parsed_form.multi_items():
+                    if hasattr(v, "read") and hasattr(v, "filename"):
+                        files_dict[k] = _UploadedFileWrapper(v.filename, await v.read())
+                    else:
+                        form_dict[k] = v
+            except Exception:
+                pass
+
+        tok = set_request_context(raw_request, form=form_dict, files=files_dict, raw_body=raw_body)
+        try:
+            if raw_request.method in ("POST", "PUT", "PATCH", "DELETE"):
+                expected = raw_request.session.get("csrf")
+                provided = form_dict.get("csrf", "") or raw_request.headers.get("X-CSRF-Token", "")
+                if not expected or not secrets.compare_digest(str(provided).encode(), str(expected).encode()):
+                    return PlainTextResponse("Bad Request", status_code=400)
+            return await call_next(raw_request)
+        finally:
+            reset_request_context(tok)
+
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=os.environ.get("SECRET_KEY") or "abacus-assessment-session-key-v1",
+        same_site="lax",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    def _route(rule: str, methods=None):
+        fastapi_path = re.sub(r"<int:([^>]+)>", r"{\1:int}", rule)
+        fastapi_path = re.sub(r"<path:([^>]+)>", r"{\1:path}", fastapi_path)
+        fastapi_path = re.sub(r"<([^:>]+)>", r"{\1}", fastapi_path)
+        int_params = set(re.findall(r"<int:([^>]+)>", rule))
+
+        def decorator(fn):
+            def endpoint(raw_request: Request):
+                kwargs = {}
+                for k, v in raw_request.path_params.items():
+                    kwargs[k] = int(v) if k in int_params else v
+                res = fn(**kwargs)
+                if isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], int):
+                    body, code = res
+                    if isinstance(body, Response):
+                        body.status_code = code
+                        return body
+                    return JSONResponse(content=body, status_code=code)
+                return res
+
+            app.add_api_route(
+                fastapi_path,
+                endpoint=endpoint,
+                methods=methods or ["GET"],
+                name=fn.__name__,
+            )
+            return fn
+
+        return decorator
+
+    app.route = _route
 
     @app.route("/api/health")
     def api_health():
@@ -152,19 +257,6 @@ def create_app(pin=None):
                 config.CLOUDINARY_CLOUD_NAME and config.CLOUDINARY_API_KEY and config.CLOUDINARY_API_SECRET
             ),
         })
-
-    def token():
-        session.setdefault("csrf", secrets.token_hex(16))
-        return session["csrf"]
-    app.jinja_env.globals["csrf_token"] = token
-
-    @app.before_request
-    def check_csrf():
-        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
-            expected = session.get("csrf")
-            provided = request.form.get("csrf", "") or request.headers.get("X-CSRF-Token", "")
-            if not expected or not secrets.compare_digest(provided.encode(), expected.encode()):
-                abort(400)
 
     def teacher_only(view):
         @wraps(view)
@@ -866,7 +958,7 @@ def create_app(pin=None):
         ok, buf = cv2.imencode(".png", img)
         if not ok:
             abort(500)
-        return Response(buf.tobytes(), mimetype="image/png")
+        return Response(buf.tobytes(), media_type="image/png")
 
     @app.route("/api/submissions/<int:attempt_id>/verify", methods=["POST"])
     @teacher_only
@@ -949,16 +1041,6 @@ def create_app(pin=None):
     # ------------------------------------------------------------------
     # BrainyGo Camera-Based Assessment & YOLO/OpenCV Endpoints
     # ------------------------------------------------------------------
-
-    @app.after_request
-    def _add_cors_headers(response):
-        origin = request.headers.get("Origin")
-        if origin:
-            response.headers["Access-Control-Allow-Origin"] = origin
-            response.headers["Access-Control-Allow-Credentials"] = "true"
-            response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRF-Token"
-            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
-        return response
 
     @app.route("/api/assessment/create", methods=["POST"])
     @teacher_only
@@ -1228,10 +1310,7 @@ def create_app(pin=None):
 
 
 if __name__ == "__main__":
+    import uvicorn
     application = create_app()
     print("Teacher PIN:", application.config["TEACHER_PIN"])
-    try:
-        ssl_ctx = "adhoc"
-    except ImportError:
-        ssl_ctx = None
-    application.run(host="0.0.0.0", port=5000, ssl_context=ssl_ctx)
+    uvicorn.run(application, host="0.0.0.0", port=5000)
