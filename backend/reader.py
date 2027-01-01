@@ -110,9 +110,16 @@ def find_frame(img):
     if area < 0.08 * value.size:
         raise Unreadable("Please move the camera closer.")
     approx = cv2.approxPolyDP(outline, 0.02 * cv2.arcLength(outline, True), True)
-    if len(approx) != 4 or cv2.contourArea(approx) < 0.18 * value.size:
-        raise Unreadable("Abacus is not fully visible.")
-    return order_corners(approx.reshape(4, 2).astype(np.float32))
+    if len(approx) == 4 and cv2.contourArea(approx) >= 0.18 * value.size:
+        return order_corners(approx.reshape(4, 2).astype(np.float32))
+    # Support black Soroban frames with rounded corners via minAreaRect
+    rect = cv2.minAreaRect(outline)
+    rw, rh = rect[1]
+    long_side, short_side = max(rw, rh), max(1.0, min(rw, rh))
+    if area >= 0.12 * value.size and (long_side / short_side) >= 1.35:
+        box = cv2.boxPoints(rect).astype(np.float32)
+        return order_corners(box)
+    raise Unreadable("Abacus is not fully visible.")
 
 
 def rectify(img, corners, width=None, height=None):
@@ -131,7 +138,7 @@ def find_bar(board, bar_range=None):
     margin = max(10, min(30, board.shape[1] // 10))
     rows = np.nonzero((value[top:bottom, margin:-margin] < 90).mean(axis=1) > 0.72)[0] + top
     if not 6 <= len(rows) <= 38:
-        raise Unreadable("Beads cannot be identified clearly.")
+        raise Unreadable("Center reckoning bar not found clearly.")
     return int(rows[0]), int(rows[-1]) + 1
 
 
@@ -254,7 +261,7 @@ def _read_rod_detailed(mask, x, bar, cal):
     )
 
     if u_total != 1 or l_total != 4:
-        raise Unreadable("Beads cannot be identified clearly.")
+        raise Unreadable(f"Beads cannot be identified clearly (detected {u_total} upper, {l_total} lower).")
 
     rod_conf = 0.5 * (u_conf + l_conf)
     return {
