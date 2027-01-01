@@ -721,6 +721,7 @@ def test_virtual_abacus_student_submission_and_teacher_verify(client):
     assert solve_page.status_code == 200
     html = solve_page.get_data(as_text=True)
     assert "Virtual Abacus" in html
+    assert "thousands" in html
     assert "upload-photo" not in html
 
     # Student submits virtual bead configuration

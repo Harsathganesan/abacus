@@ -414,6 +414,8 @@ def create_app(pin=None):
         if not assessment:
             abort(404)
         place_names = list(json.loads(assessment["expected_configuration"]).keys())
+        if len(place_names) < 4:
+            place_names = abacus_engine.place_names_for_digits(4)
         return render_template(
             "student_solve.html",
             assessment=assessment,
@@ -732,8 +734,14 @@ def create_app(pin=None):
         # Virtual abacus submission (no photo required)
         if isinstance(virtual_beads, dict):
             try:
+                all_places = list(expected.keys())
+                if len(all_places) < 4 and "thousands" in virtual_beads:
+                    th = virtual_beads.get("thousands") or {"upper": 0, "lower": 0}
+                    if int(th.get("upper", 0)) or int(th.get("lower", 0)):
+                        expected = {"thousands": {"upper": 0, "lower": 0, "digit": 0}, **expected}
+                        all_places = list(expected.keys())
                 detected = {}
-                for place in expected.keys():
+                for place in all_places:
                     rod = virtual_beads.get(place) or {"upper": 0, "lower": 0}
                     u = int(rod.get("upper", 0))
                     l = int(rod.get("lower", 0))

@@ -72,7 +72,7 @@ const ctx = document.getElementById('solve-context').dataset;
 const assessmentId = Number(ctx.assessmentId);
 const assignmentId = ctx.assignmentId ? Number(ctx.assignmentId) : null;
 const studentId = Number(ctx.studentId);
-const places = JSON.parse(ctx.places || '["hundreds","tens","ones"]');
+const places = JSON.parse(ctx.places || '["thousands","hundreds","tens","ones"]');
 
 const state = {};
 places.forEach(p => { state[p] = { upper: 0, lower: 0 }; });
