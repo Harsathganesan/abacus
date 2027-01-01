@@ -245,6 +245,7 @@ def test_vertical_portrait_soroban_auto_orientation():
 def test_phase1_photo_check_values(target):
     import io
     import re
+    # pyrefly: ignore[missing-import]
     import cv2
     # pyrefly: ignore[missing-import]
     import app as backend_app
@@ -411,6 +412,7 @@ def test_vertical_portrait_soroban_auto_orientation():
 def test_phase1_photo_check_values(target):
     import io
     import re
+    # pyrefly: ignore[missing-import]
     import cv2
     # pyrefly: ignore[missing-import]
     import app as backend_app
