@@ -26,7 +26,7 @@ def measure_edge_gap(inst_a, inst_b=None, bar_edge_y=None, bar_above=True):
 
 
 def decide_rod_states(upper_beads, lower_beads, bar_top, bar_bot, median_bead_h,
-                      touch_ratio=0.25, apart_ratio=0.38):
+                      touch_ratio=0.22, apart_ratio=0.33):
     """Classify 1 upper + 4 lower beads on a rod as ACTIVE, INACTIVE, or UNCERTAIN."""
     if median_bead_h <= 0:
         raise ValueError("median_bead_h must be positive")
