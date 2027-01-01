@@ -413,12 +413,14 @@ def create_app(pin=None):
         assessment, assignment_id, attempts = db.get_student_solve_context(assessment_id, sid)
         if not assessment:
             abort(404)
+        place_names = list(json.loads(assessment["expected_configuration"]).keys())
         return render_template(
             "student_solve.html",
             assessment=assessment,
             assignment_id=assignment_id,
             attempts=attempts,
             student_id=sid,
+            place_names=place_names,
         )
 
     @app.route("/student/profile")
@@ -700,6 +702,7 @@ def create_app(pin=None):
         student_name = (request.form.get("student_name") or "").strip()
         student_answer = (request.form.get("student_answer") or "").strip() or None
 
+        virtual_beads = None
         if request.is_json:
             body = request.get_json(silent=True) or {}
             assessment_id = assessment_id or body.get("assessment_id")
@@ -707,6 +710,7 @@ def create_app(pin=None):
             student_id = student_id or body.get("student_id")
             student_name = student_name or str(body.get("student_name", "")).strip()
             student_answer = student_answer or (str(body.get("student_answer", "")).strip() or None)
+            virtual_beads = body.get("beads") or body.get("detected")
 
         if not assessment_id:
             return jsonify({"error": "assessment_id is required"}), 400
@@ -723,6 +727,44 @@ def create_app(pin=None):
         else:
             return jsonify({"error": "student_id or student_name is required"}), 400
 
+        expected = json.loads(assessment["expected_configuration"])
+
+        # Virtual abacus submission (no photo required)
+        if isinstance(virtual_beads, dict):
+            try:
+                detected = {}
+                for place in expected.keys():
+                    rod = virtual_beads.get(place) or {"upper": 0, "lower": 0}
+                    u = int(rod.get("upper", 0))
+                    l = int(rod.get("lower", 0))
+                    detected[place] = {
+                        "upper": u,
+                        "lower": l,
+                        "digit": abacus_engine.beads_to_digit(u, l),
+                    }
+            except (TypeError, ValueError) as exc:
+                return jsonify({"error": f"Invalid bead configuration: {exc}"}), 400
+
+            verification = abacus_engine.verify_configuration(expected, detected)
+            det_num = int("".join(str(detected[p]["digit"]) for p in expected.keys()))
+            img = synth.soroban_13rod(det_num)
+            img_ref = storage.save_abacus_image(img)
+            attempt_number = db.record_assessment_attempt(
+                student["id"], student["name"], assessment_id, assignment_id,
+                expected, detected, verification, 1.0, img_ref,
+                student_answer=student_answer,
+            )
+            return jsonify({
+                "status": "VERIFIED",
+                "mode": "virtual",
+                "attempt_number": attempt_number,
+                "detection_confidence": 1.0,
+                "student_answer": student_answer,
+                "expected": expected,
+                "detected": detected,
+                "verification": verification,
+            })
+
         try:
             img = decode_request_image()
         except reader.Unreadable as exc:
@@ -732,7 +774,6 @@ def create_app(pin=None):
                 "reason": str(exc),
             }), 200
 
-        expected = json.loads(assessment["expected_configuration"])
         cal = db.get_active_calibration()
         vision = reader.read_detailed(img, cal, num_rods=len(expected))
         ok_enc, enc_buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])

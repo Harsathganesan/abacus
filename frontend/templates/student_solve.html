@@ -11,22 +11,21 @@
 </div>
 
 <div class="card">
-  <h2 style="margin-top:0;">Your Solution</h2>
-  <div class="form-row">
-    <div class="form-group" style="max-width:220px;">
-      <label for="student-answer">Enter Your Answer</label>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+    <div>
+      <h2 style="margin:0;">Virtual Abacus</h2>
+      <p style="color:#555;margin:4px 0 0;">Tap or click beads to move them to the center bar, then click <b>Submit</b>.</p>
+    </div>
+    <button type="button" id="reset-beads-btn" class="plain">Reset Beads</button>
+  </div>
+
+  <div id="virtual-abacus-box" style="margin:14px 0;overflow-x:auto;"></div>
+
+  <div class="form-row" style="align-items:flex-end;margin-top:14px;">
+    <div class="form-group" style="max-width:240px;">
+      <label for="student-answer">Enter Your Answer (Optional)</label>
       <input id="student-answer" type="number" min="0" placeholder="Type your answer">
     </div>
-
-    <div class="form-group" style="flex:2;min-width:260px;">
-      <label for="upload-photo">Upload Abacus Beads Image</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input type="file" id="upload-photo" accept="image/*">
-        <input type="file" id="native-cam-input" accept="image/*" capture="environment" class="hidden">
-        <button type="button" id="open-cam-btn" class="primary">Open Camera</button>
-      </div>
-    </div>
-
     <div>
       <button type="button" id="submit-solve-btn" class="success large">Submit</button>
     </div>
@@ -34,66 +33,15 @@
 
   <p id="solve-error" class="notice hidden" style="margin-top:10px;"></p>
   <p id="solve-success" class="big good hidden" style="margin-top:10px;"></p>
-
-  <!-- Camera Capture Area (opens when clicking Open Camera) -->
-  <div id="camera-panel" class="hidden" style="margin-top:16px;padding-top:14px;border-top:1px solid #ece3e3;">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-      <h3 style="margin:0;">Capture Your Physical Abacus</h3>
-      <div style="display:flex;gap:8px;">
-        <button type="button" id="switch-cam-btn" class="plain">Switch Front/Rear</button>
-        <button type="button" id="capture-btn" class="success large" disabled>Capture &amp; Upload</button>
-        <button type="button" id="close-cam-btn" class="plain">Close</button>
-      </div>
-    </div>
-    <div class="cam-wrap">
-      <video id="student-video" autoplay playsinline muted style="margin-top:10px;"></video>
-      <div class="abacus-guide-box" style="width:92%;height:44%;top:28%;left:4%;" aria-hidden="true"><span>Align full horizontal abacus &amp; all rods inside</span></div>
-    </div>
-    <p id="cam-status" class="guidance-pill" style="margin-top:8px;">Starting camera...</p>
-  </div>
 </div>
 
-<!-- Verification Result -->
-<div id="result-card" class="card hidden">
-  <div id="result-banner" class="big"></div>
-  <div id="result-details" style="margin-top:14px;"></div>
-  <div class="grid-2" style="margin-top:14px;">
-    <div>
-      <h4>Expected</h4>
-      <div id="result-expected-svg"></div>
-    </div>
-    <div>
-      <h4>Detected on Your Abacus</h4>
-      <div id="result-detected-svg"></div>
-    </div>
-  </div>
-  <div id="result-images-wrap" class="grid-2 hidden" style="margin-top:16px;">
-    <div>
-      <h4>Exact Uploaded Image</h4>
-      <img id="result-uploaded-img" alt="Uploaded abacus" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
-    </div>
-    <div>
-      <h4>CV Detection Debug Overlay</h4>
-      <img id="result-debug-img" alt="Debug overlay" style="max-width:100%;border-radius:8px;border:1px solid #cbd5e1;">
-    </div>
-  </div>
-</div>
-
-<!-- 13-Rod Physical Abacus Rules -->
 <div class="card">
-  <h3 style="margin-top:0;color:#8e0000;">Abacus Setup &amp; Photo Rules</h3>
-  <div class="grid-2" style="align-items:center;">
-    <div>
-      <img src="{{ url_for('static', filename='reference_soroban.jpg') }}" alt="13-Rod Soroban Reference" style="max-width:100%;border-radius:8px;border:1px solid #e2e8f0;">
-    </div>
-    <ul style="margin:0;padding-left:20px;line-height:1.75;color:#334155;">
-      <li><b>Center Dot = Ones:</b> Start at the <b>center rod</b> (middle red dot) for <b>Ones</b>, then move to the <b>LEFT</b> for <b>Tens</b>, <b>Hundreds</b>, <b>Thousands</b>, etc.</li>
-      <li><b>Upper Bead (Value = 5):</b> Push <b>DOWN</b> to touch the black reckoning bar to activate.</li>
-      <li><b>Lower Beads (Value = 1 each):</b> Push <b>UP</b> to touch the black reckoning bar to activate.</li>
-      <li><b>Clear Unused Rods:</b> Keep all unused rods on the left at <b>0</b> (upper up, lower down).</li>
-      <li><b>Photo Guide:</b> Place the abacus flat on a plain light surface, keep the full black frame in view, and keep hands away.</li>
-    </ul>
-  </div>
+  <h3 style="margin-top:0;color:#8e0000;">How to Use the Virtual Abacus</h3>
+  <ul style="margin:0;padding-left:20px;line-height:1.75;color:#334155;">
+    <li><b>Upper Bead (Value = 5):</b> Tap to push <b>DOWN</b> to the black center bar to activate, or tap again to move it back up.</li>
+    <li><b>Lower Beads (Value = 1 each):</b> Tap any lower bead to push it (and the beads above it) <b>UP</b> to the center bar.</li>
+    <li><b>Submit:</b> Once your beads match your answer, click <b>Submit</b> to send your work to your teacher.</li>
+  </ul>
 </div>
 
 {% if attempts %}
@@ -115,22 +63,20 @@
 <div id="solve-context"
      data-assessment-id="{{ assessment.id }}"
      data-assignment-id="{{ assignment_id or '' }}"
-     data-student-id="{{ student_id }}"></div>
-<script src="{{ url_for('static', filename='abacus_svg.js') }}"></script>
+     data-student-id="{{ student_id }}"
+     data-places='{{ place_names | tojson }}'></div>
+
 <script>
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const ctx = document.getElementById('solve-context').dataset;
-const assessmentId = ctx.assessmentId;
-const assignmentId = ctx.assignmentId || null;
-const studentId = ctx.studentId;
+const assessmentId = Number(ctx.assessmentId);
+const assignmentId = ctx.assignmentId ? Number(ctx.assignmentId) : null;
+const studentId = Number(ctx.studentId);
+const places = JSON.parse(ctx.places || '["hundreds","tens","ones"]');
 
-let mediaStream = null;
-let facingMode = 'environment';
-let previewTimer = null;
-const video = document.getElementById('student-video');
-const captureBtn = document.getElementById('capture-btn');
-const camPanel = document.getElementById('camera-panel');
-const camStatus = document.getElementById('cam-status');
+const state = {};
+places.forEach(p => { state[p] = { upper: 0, lower: 0 }; });
+
 const errEl = document.getElementById('solve-error');
 const okEl = document.getElementById('solve-success');
 
@@ -146,169 +92,132 @@ function showOk(msg) {
   okEl.classList.remove('hidden');
 }
 
-document.getElementById('upload-photo').addEventListener('change', (e) => {
-  showErr('');
-  if (e.target.files[0]) {
-    showOk('Image uploaded! Click "Verify & Submit" to send to your teacher.');
-  }
-});
+function formatPlace(p) {
+  return p.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
 
-async function startCamera() {
-  showErr('');
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    document.getElementById('native-cam-input').click();
-    return;
-  }
-  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
-  camPanel.classList.remove('hidden');
-  try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        width: { ideal: 1280 }, height: { ideal: 720 },
-        facingMode: { ideal: facingMode },
-        advanced: [{ focusMode: 'continuous' }]
+function renderInteractiveAbacus() {
+  const box = document.getElementById('virtual-abacus-box');
+  const rodCount = places.length;
+  const rodSpacing = 92;
+  const padX = 28;
+  const W = Math.max(320, padX * 2 + rodCount * rodSpacing);
+  const H = 290;
+  const frameTop = 26;
+  const frameH = 225;
+  const barY = 92;
+  const beadW = 60;
+  const beadH = 24;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${Math.max(460, W)}px;display:block;margin:auto;user-select:none;touch-action:manipulation;" xmlns="http://www.w3.org/2000/svg">`;
+  svg += `<rect x="${padX}" y="${frameTop}" width="${W - padX * 2}" height="${frameH}" rx="10" fill="#ffffff" stroke="#181818" stroke-width="11"/>`;
+
+  places.forEach((place, i) => {
+    const rx = padX + rodSpacing * (i + 0.5);
+    svg += `<line x1="${rx}" y1="${frameTop + 5}" x2="${rx}" y2="${frameTop + frameH - 5}" stroke="#e6d3b3" stroke-width="7"/>`;
+  });
+
+  // Center reckoning bar with red unit dot on Ones (rightmost rod)
+  svg += `<rect x="${padX + 4}" y="${barY}" width="${W - padX * 2 - 8}" height="12" fill="#141414"/>`;
+  places.forEach((place, i) => {
+    if (place === 'ones' || (places.length - 1 - i) % 3 === 0) {
+      const rx = padX + rodSpacing * (i + 0.5);
+      svg += `<circle cx="${rx}" cy="${barY + 6}" r="${place === 'ones' ? 4 : 2.8}" fill="#e61914"/>`;
+    }
+  });
+
+  const drawBead = (cx, cy, active, attrs) => {
+    const hw = beadW / 2;
+    const hh = beadH / 2;
+    const pts = `${cx - hw},${cy} ${cx - hw * 0.52},${cy - hh} ${cx + hw * 0.52},${cy - hh} ${cx + hw},${cy} ${cx + hw * 0.52},${cy + hh} ${cx - hw * 0.52},${cy + hh}`;
+    const fill = active ? '#d96b1f' : '#e58f4f';
+    const stroke = active ? '#4a2104' : '#7a3e12';
+    const sw = active ? 2.2 : 1.3;
+    const opacity = active ? '1' : '0.78';
+    return `<polygon points="${pts}" fill="${fill}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer;" ${attrs}/>`;
+  };
+
+  places.forEach((place, i) => {
+    const rx = padX + rodSpacing * (i + 0.5);
+    const rod = state[place];
+
+    // Upper bead (active = pushed DOWN touching bar)
+    const upperY = rod.upper ? (barY - beadH / 2 - 2) : (frameTop + 18);
+    svg += drawBead(rx, upperY, Boolean(rod.upper), `data-place="${place}" data-kind="upper"`);
+
+    // 4 Lower beads (active = pushed UP touching bar)
+    for (let b = 0; b < 4; b++) {
+      const active = b < rod.lower;
+      const ly = active
+        ? (barY + 12 + beadH / 2 + 2 + b * (beadH + 2))
+        : (frameTop + frameH - 18 - (3 - b) * (beadH + 2));
+      svg += drawBead(rx, ly, active, `data-place="${place}" data-kind="lower" data-idx="${b}"`);
+    }
+
+    svg += `<text x="${rx}" y="${frameTop + frameH + 22}" text-anchor="middle" font-size="13" font-weight="700" fill="#1f2937">${formatPlace(place)}</text>`;
+  });
+
+  svg += `</svg>`;
+  box.innerHTML = svg;
+
+  box.querySelectorAll('polygon[data-place]').forEach(el => {
+    el.addEventListener('click', () => {
+      const place = el.dataset.place;
+      const kind = el.dataset.kind;
+      if (kind === 'upper') {
+        state[place].upper = state[place].upper ? 0 : 1;
+      } else {
+        const idx = Number(el.dataset.idx);
+        // If clicked bead is active, deactivate it and beads below; else activate it and beads above
+        state[place].lower = (idx < state[place].lower) ? idx : (idx + 1);
       }
+      renderInteractiveAbacus();
     });
-    video.srcObject = mediaStream;
-    video.onloadeddata = () => {
-      captureBtn.disabled = false;
-      camStatus.textContent = 'Hold your physical abacus steady inside the guide.';
-      startCamQualityLoop();
-    };
-  } catch (_) {
-    camPanel.classList.add('hidden');
-    document.getElementById('native-cam-input').click();
-  }
-}
-
-function startCamQualityLoop() {
-  if (previewTimer) clearInterval(previewTimer);
-  previewTimer = setInterval(() => {
-    if (!video.videoWidth || !mediaStream) return;
-    const c = document.createElement('canvas');
-    c.width = video.videoWidth; c.height = video.videoHeight;
-    c.getContext('2d').drawImage(video, 0, 0);
-    c.toBlob(async (blob) => {
-      if (!blob) return;
-      const fd = new FormData();
-      fd.append('photo', blob, 'preview.jpg');
-      try {
-        const res = await fetch('/api/vision/preview', {
-          method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
-        });
-        const info = await res.json();
-        const qPct = info.quality ? Math.round(info.quality.quality_score * 100) : 0;
-        camStatus.textContent = `${info.guidance} (Quality: ${qPct}%, Sharpness: ${info.sharpness || 0})`;
-        camStatus.classList.toggle('visible', Boolean(info.quality_sufficient));
-      } catch (_) {}
-    }, 'image/jpeg', 0.7);
-  }, 1500);
-}
-
-document.getElementById('native-cam-input').addEventListener('change', (e) => {
-  const file = e.target.files[0];
-  if (file) submitBlob(file);
-});
-
-function stopCamera() {
-  if (previewTimer) { clearInterval(previewTimer); previewTimer = null; }
-  if (mediaStream) {
-    mediaStream.getTracks().forEach(t => t.stop());
-    mediaStream = null;
-  }
-  captureBtn.disabled = true;
-  camPanel.classList.add('hidden');
-}
-
-document.getElementById('open-cam-btn').addEventListener('click', startCamera);
-document.getElementById('close-cam-btn').addEventListener('click', stopCamera);
-document.getElementById('switch-cam-btn').addEventListener('click', () => {
-  facingMode = facingMode === 'environment' ? 'user' : 'environment';
-  startCamera();
-});
-
-captureBtn.addEventListener('click', () => {
-  const c = document.createElement('canvas');
-  c.width = video.videoWidth;
-  c.height = video.videoHeight;
-  c.getContext('2d').drawImage(video, 0, 0);
-  c.toBlob(blob => {
-    stopCamera();
-    submitBlob(blob);
-  }, 'image/jpeg', 0.92);
-});
-
-document.getElementById('submit-solve-btn').addEventListener('click', () => {
-  showErr('');
-  const file = document.getElementById('upload-photo').files[0];
-  if (!file) {
-    showErr('Please upload an abacus image or click Open Camera to capture one.');
-    return;
-  }
-  submitBlob(file);
-});
-
-async function compressImageForUpload(fileOrBlob) {
-  if (!fileOrBlob || fileOrBlob.size <= 1500000) return fileOrBlob;
-  return new Promise((resolve) => {
-    const img = new Image();
-    const url = URL.createObjectURL(fileOrBlob);
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const maxSide = 1280;
-      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.width * scale));
-      c.height = Math.max(1, Math.round(img.height * scale));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      c.toBlob((out) => resolve(out || fileOrBlob), 'image/jpeg', 0.85);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(fileOrBlob);
-    };
-    img.src = url;
   });
 }
 
-async function submitBlob(blob) {
-  const submitBtn = document.getElementById('submit-solve-btn');
+document.getElementById('reset-beads-btn').addEventListener('click', () => {
+  places.forEach(p => { state[p] = { upper: 0, lower: 0 }; });
+  renderInteractiveAbacus();
+});
+
+document.getElementById('submit-solve-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('submit-solve-btn');
   showErr('');
   showOk('');
-  submitBtn.disabled = true;
-  submitBtn.textContent = 'Submitting...';
+  btn.disabled = true;
+  btn.textContent = 'Submitting...';
   try {
-    const readyBlob = await compressImageForUpload(blob);
-    const fd = new FormData();
-    fd.append('assessment_id', assessmentId);
-    if (assignmentId) fd.append('assignment_id', assignmentId);
-    fd.append('student_id', studentId);
     const typedAns = document.getElementById('student-answer').value.trim();
-    if (typedAns) fd.append('student_answer', typedAns);
-    fd.append('photo', readyBlob, 'abacus.jpg');
-
     const res = await fetch('/api/verify', {
-      method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({
+        assessment_id: assessmentId,
+        assignment_id: assignmentId,
+        student_id: studentId,
+        student_answer: typedAns || null,
+        beads: state,
+      }),
     });
     const rawText = await res.text();
     let data = {};
-    try { data = JSON.parse(rawText); } catch (_) { data = { message: `Server error (${res.status})` }; }
+    try { data = JSON.parse(rawText); } catch (_) { data = { error: `Server error (${res.status})` }; }
 
     if (res.ok && data.status === 'VERIFIED') {
-      showOk('Uploaded successfully! Your abacus work has been submitted to your teacher.');
+      showOk('Submitted successfully! Your virtual abacus work has been sent to your teacher.');
       okEl.scrollIntoView({ behavior: 'smooth' });
     } else {
-      showErr(data.message || data.error || 'Unable to read your abacus photo. Please upload a clearer image.');
+      showErr(data.error || data.message || 'Could not submit. Please try again.');
     }
   } catch (err) {
-    showErr('Upload failed. Please check your connection and try again.');
+    showErr('Submission failed. Please check your connection and try again.');
   } finally {
-    submitBtn.disabled = false;
-    submitBtn.textContent = 'Submit';
+    btn.disabled = false;
+    btn.textContent = 'Submit';
   }
-}
+});
 
-function showResult() {}
+renderInteractiveAbacus();
 </script>
 {% endblock %}
-

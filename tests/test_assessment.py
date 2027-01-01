@@ -693,4 +693,58 @@ def test_brainygo_full_api_workflow(client):
     assert hist["yolo"]["model_status"] == "pending_training"
 
 
+def test_virtual_abacus_student_submission_and_teacher_verify(client):
+    csrf = teacher_login(client)
+    hdrs = {"X-CSRF-Token": csrf}
+
+    # Register student with DOB so student login succeeds
+    s_resp = client.post("/api/students", headers=hdrs, json={"name": "Karthik", "dob": "2015-05-10"})
+    s_json = s_resp.get_json()
+    sid = s_json.get("id") or s_json["student"]["id"]
+
+    # Teacher creates assessment
+    r = client.post("/api/assessments", headers=hdrs, json={
+        "question_text": "200 + 47",
+        "answer": 247,
+        "difficulty": "medium",
+        "assign_all": True,
+    })
+    assert r.status_code == 201
+    aid = r.get_json()["id"]
+
+    # Student logs in and opens virtual solve page
+    client.post("/logout", data={"csrf": csrf})
+    sc = get_csrf(client, "/")
+    sl = client.post("/student-login", data={"csrf": sc, "student_name": "Karthik", "dob": "2015-05-10"})
+    assert sl.status_code == 302
+    solve_page = client.get(f"/student/solve/{aid}")
+    assert solve_page.status_code == 200
+    html = solve_page.get_data(as_text=True)
+    assert "Virtual Abacus" in html
+    assert "upload-photo" not in html
+
+    # Student submits virtual bead configuration
+    ver = client.post("/api/verify", headers={"X-CSRF-Token": sc}, json={
+        "assessment_id": aid,
+        "student_id": sid,
+        "student_answer": "247",
+        "beads": {
+            "hundreds": {"upper": 0, "lower": 2},
+            "tens": {"upper": 0, "lower": 4},
+            "ones": {"upper": 1, "lower": 2},
+        },
+    }).get_json()
+    assert ver["status"] == "VERIFIED"
+    assert ver["mode"] == "virtual"
+    assert ver["verification"]["overall_status"] == "CORRECT"
+
+    # Teacher views verified submission in history detail
+    sub_id = db.query_one("SELECT MAX(id) AS n FROM assessment_attempts")["n"]
+    teacher_login(client)
+    detail = client.get(f"/history/submission/{sub_id}")
+    assert detail.status_code == 200
+    assert "CORRECT!" in detail.get_data(as_text=True)
+
+
+
 
