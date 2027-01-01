@@ -1010,8 +1010,35 @@ def build_frame_overlays(img_shape, corners, board_size, bar_row, rod_details):
     }
 
 
+def _auto_orient_soroban(img):
+    """If the uploaded photo is portrait (vertical abacus), rotate 90° CCW or CW so the upper deck is at the top."""
+    h, w = img.shape[:2]
+    if h <= w * 1.15:
+        return img
+    best_img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    best_score = -1.0
+    for code in (cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_90_CLOCKWISE):
+        cand = cv2.rotate(img, code)
+        try:
+            c_corners = find_frame(cand)
+            cw = float(np.linalg.norm(c_corners[1] - c_corners[0]))
+            ch = float(np.linalg.norm(c_corners[3] - c_corners[0]))
+            board = rectify(cand, c_corners, 910, 280) if (cw / max(1.0, ch)) >= 2.0 else rectify(cand, c_corners, 480, 280)
+            y1, y2 = find_bar(board)
+            bar_cy = 0.5 * (y1 + y2) / board.shape[0]
+            # Upper deck has 1 bead, lower deck has 4 beads -> bar is around 0.24..0.38 from top
+            score = 1.0 - abs(bar_cy - 0.30) if 0.14 <= bar_cy <= 0.45 else -abs(bar_cy - 0.30)
+            if score > best_score:
+                best_score = score
+                best_img = cand
+        except Exception:
+            continue
+    return best_img
+
+
 def read_detailed(img, calibration=None, num_rods=3, touch_ratio=None):
     """Multi-metric quality + adaptive enhancement + 3-rod/13-rod Soroban detection."""
+    img = _auto_orient_soroban(img)
     cal = abacus_engine.normalize_calibration(calibration)
     quality = assess_image_quality(img)
 

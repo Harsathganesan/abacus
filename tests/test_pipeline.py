@@ -225,6 +225,20 @@ def test_yolo_5class_segmentation_dataset_and_config():
     assert "4: frame" in txt
 
 
+def test_vertical_portrait_soroban_auto_orientation():
+    import cv2
+    import reader
+
+    ref_path = os.path.join(os.path.dirname(__file__), "..", "frontend", "static", "reference_soroban.jpg")
+    img = cv2.imread(ref_path)
+    assert img is not None
+    portrait = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
+    res = reader.read_detailed(portrait)
+    assert res["status"] == "OK"
+    assert res["calculated_number"] == 0
+    assert res["confidence"] >= 0.85
+
+
 
 
 def test_reconstruct_api_on_real_and_synthetic_photos():
@@ -341,6 +355,20 @@ def test_yolo_5class_segmentation_dataset_and_config():
         txt = fh.read()
     assert "test: images/test" in txt
     assert "4: frame" in txt
+
+
+def test_vertical_portrait_soroban_auto_orientation():
+    import cv2
+    import reader
+
+    ref_path = os.path.join(os.path.dirname(__file__), "..", "frontend", "static", "reference_soroban.jpg")
+    img = cv2.imread(ref_path)
+    assert img is not None
+    portrait = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
+    res = reader.read_detailed(portrait)
+    assert res["status"] == "OK"
+    assert res["calculated_number"] == 0
+    assert res["confidence"] >= 0.85
 
 
 
