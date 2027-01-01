@@ -83,3 +83,4 @@ def detect_bead_masks(board):
                     "confidence": 0.90,
                 })
     return instances, "opencv_baseline"
+

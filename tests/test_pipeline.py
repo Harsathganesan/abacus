@@ -102,3 +102,4 @@ def test_temporal_tracker_4_of_5_smoothing():
     assert tr.update("r1_u0", "ACTIVE") == "INACTIVE"
     # 4th frame ACTIVE flips state
     assert tr.update("r1_u0", "ACTIVE") == "ACTIVE"
+

@@ -25,3 +25,4 @@ if __name__ == "__main__":
     parser.add_argument("--imgsz", type=int, default=640)
     args = parser.parse_args()
     print("Exported:", export_onnx(args.weights, imgsz=args.imgsz))
+

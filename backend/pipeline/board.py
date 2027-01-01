@@ -36,3 +36,4 @@ def corners_moved(prev_corners, curr_corners, tol_px=18.0):
     p1 = np.float32(prev_corners)
     p2 = np.float32(curr_corners)
     return float(np.max(np.linalg.norm(p1 - p2, axis=1))) > tol_px
+

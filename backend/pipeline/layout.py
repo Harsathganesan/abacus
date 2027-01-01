@@ -51,3 +51,4 @@ def analyze_layout(board, bead_instances):
         "median_bead_h": median_bead_h,
         "rods": rods,
     }
+

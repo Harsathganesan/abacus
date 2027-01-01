@@ -37,3 +37,4 @@ def compute_abacus_value(rod_decisions, units_rod_idx=None):
         "digits": digits,
         "units_rod_idx": units_rod_idx,
     }
+

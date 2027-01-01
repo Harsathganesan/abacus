@@ -102,3 +102,4 @@ def decide_rod_states(upper_beads, lower_beads, bar_top, bar_bot, median_bead_h,
         "upper_beads": upper_states,
         "lower_beads": lower_states,
     }
+

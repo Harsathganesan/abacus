@@ -24,3 +24,4 @@ class TemporalBeadTracker:
         if hist.count(raw_state) >= self.agree_count:
             self._stable[bead_id] = raw_state
         return self._stable[bead_id]
+
