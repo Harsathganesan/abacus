@@ -15,13 +15,16 @@ _BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 if _BACKEND_DIR not in sys.path:
     sys.path.insert(0, _BACKEND_DIR)
 
+# pyrefly: ignore[missing-import]
 import cv2
+# pyrefly: ignore[missing-import]
 import numpy as np
 try:
     from PIL import Image, ImageOps
 except ImportError:
     Image = None
     ImageOps = None
+# pyrefly: ignore[missing-import]
 from flask import (Flask, Response, abort, flash, jsonify, redirect,
                    render_template, request, send_from_directory, session,
                    url_for)
@@ -1124,7 +1127,6 @@ if __name__ == "__main__":
     application = create_app()
     print("Teacher PIN:", application.config["TEACHER_PIN"])
     try:
-        import cryptography  # noqa: F401
         ssl_ctx = "adhoc"
     except ImportError:
         ssl_ctx = None
