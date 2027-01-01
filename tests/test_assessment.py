@@ -585,3 +585,112 @@ def test_exif_orientation_decoding():
     assert h == 200 and w == 100
 
 
+def test_calculate_from_rods_and_evaluate():
+    calc = abacus_engine.calculate_from_rods([
+        {"place": "ones", "upper": 1, "lower": 2},
+        {"place": "tens", "upper": 0, "lower": 3},
+        {"place": "hundreds", "upper": 1, "lower": 0},
+    ])
+    assert calc["number"] == 537
+    assert calc["places"]["ones"]["digit"] == 7
+    assert calc["places"]["tens"]["digit"] == 3
+    assert calc["places"]["hundreds"]["digit"] == 5
+
+    assert abacus_engine.evaluate_answer(537, 537, status="OK")["status"] == "CORRECT"
+    assert abacus_engine.evaluate_answer(537, 538, status="OK")["status"] == "INCORRECT"
+    assert abacus_engine.evaluate_answer(537, None, status="UNCLEAR")["status"] == "UNCLEAR"
+
+
+def test_yolo_pipeline_status_dataset_and_opencv_baseline(tmp_path):
+    import yolo_detector
+
+    status = yolo_detector.get_model_status(str(tmp_path / "missing.pt"))
+    assert status["model_loaded"] is False
+    assert status["model_status"] == "pending_training"
+    assert status["detection_mode"] == "opencv_baseline"
+
+    yaml_path = yolo_detector.ensure_dataset_structure()
+    assert os.path.isfile(yaml_path)
+
+    ref_path = os.path.join(os.path.dirname(__file__), "..", "frontend", "static", "reference_soroban.jpg")
+    img = cv2.imread(ref_path)
+    det = yolo_detector.detect_abacus_and_beads(img, num_rods=3, weights_path=str(tmp_path / "missing.pt"))
+    assert det["status"] == "OK"
+    assert det["detection_mode"] == "opencv_baseline"
+    assert det["yolo_status"] == "pending_training"
+    assert det["digits"] == [0, 0, 0]
+
+
+def test_brainygo_full_api_workflow(client):
+    csrf = teacher_login(client)
+    hdrs = {"X-CSRF-Token": csrf}
+
+    # 1. Create assessment with title + multiple questions
+    r = client.post("/api/assessment/create", headers=hdrs, json={
+        "title": "Midterm Abacus",
+        "difficulty": "medium",
+        "assign_all": True,
+        "questions": [
+            {"question_text": "200 + 47", "answer": 247},
+            {"question_text": "500 + 37", "answer": 537},
+        ],
+    })
+    assert r.status_code == 201
+    created = r.get_json()["created"]
+    assert len(created) == 2
+    aid = created[0]["id"]
+
+    # 2. Calculate endpoint
+    calc = client.post("/api/abacus/calculate", headers=hdrs, json={
+        "rods": [
+            {"place": "ones", "upper": 1, "lower": 2},
+            {"place": "tens", "upper": 0, "lower": 3},
+            {"place": "hundreds", "upper": 1, "lower": 0},
+        ]
+    }).get_json()
+    assert calc["number"] == 537
+
+    # 3. Evaluate endpoint (UNCLEAR never classified as INCORRECT)
+    ev = client.post("/api/assessment/evaluate", headers=hdrs, json={
+        "expected_answer": 537, "detected_answer": None, "status": "UNCLEAR", "confidence": 0.2
+    }).get_json()
+    assert ev["status"] == "UNCLEAR"
+
+    # 4. Detect endpoint
+    det = client.post(
+        "/api/abacus/detect",
+        headers=hdrs,
+        content_type="multipart/form-data",
+        data={"photo": (io.BytesIO(png_bytes(247)), "abacus.png")},
+    ).get_json()
+    assert det["status"] == "OK"
+    assert det["digits"] == [2, 4, 7]
+
+    # 5. Teacher scans student's physical abacus (correct + incorrect)
+    scan_ok = client.post(
+        f"/api/assessment/{aid}/scan",
+        headers=hdrs,
+        content_type="multipart/form-data",
+        data={"student_name": "Meena", "photo": (io.BytesIO(png_bytes(247)), "ok.png")},
+    ).get_json()
+    assert scan_ok["status"] == "CORRECT"
+    assert scan_ok["detected_answer"] == 247
+
+    scan_bad = client.post(
+        f"/api/assessment/{aid}/scan",
+        headers=hdrs,
+        content_type="multipart/form-data",
+        data={"student_name": "Meena", "photo": (io.BytesIO(png_bytes(248)), "bad.png")},
+    ).get_json()
+    assert scan_bad["status"] == "INCORRECT"
+    assert scan_bad["detected_answer"] == 248
+
+    # 6. Results & history endpoints
+    res = client.get(f"/api/assessment/{aid}/results").get_json()
+    assert len(res["results"]) == 2
+    hist = client.get("/api/assessment/history").get_json()
+    assert len(hist["assessments"]) >= 2
+    assert hist["yolo"]["model_status"] == "pending_training"
+
+
+

@@ -162,3 +162,73 @@ def normalize_calibration(raw=None):
             cal["frame_bounds"] = None
     return cal
 
+
+def calculate_from_rods(rods_input):
+    """Calculate the displayed Soroban number and rod-wise breakdown from detected rod beads."""
+    if isinstance(rods_input, dict):
+        items = [{"place": k, **v} for k, v in rods_input.items()]
+    elif isinstance(rods_input, (list, tuple)):
+        items = list(rods_input)
+    else:
+        raise ValueError("rods_input must be a list or dict of rod bead counts")
+
+    if not items:
+        raise ValueError("At least one rod is required")
+
+    total = 0
+    rod_results = []
+    places_map = {}
+
+    for item in items:
+        place = str(item.get("place", "")).strip().lower()
+        if place not in PLACE_NAMES_HIGH:
+            raise ValueError(f"Unsupported place name: {place!r}")
+        upper = int(item.get("upper", 0))
+        lower = int(item.get("lower", 0))
+        digit = beads_to_digit(upper, lower)
+        power = PLACE_NAMES_HIGH.index(place)
+        place_val = digit * (10 ** power)
+        total += place_val
+        entry = {
+            "place": place,
+            "upper": upper,
+            "lower": lower,
+            "digit": digit,
+            "place_value": place_val,
+        }
+        rod_results.append(entry)
+        places_map[place] = {"upper": upper, "lower": lower, "digit": digit}
+
+    rod_results.sort(key=lambda r: PLACE_NAMES_HIGH.index(r["place"]), reverse=True)
+    return {
+        "number": total,
+        "rods": rod_results,
+        "places": places_map,
+    }
+
+
+def evaluate_answer(expected_answer, detected_answer=None, status="OK", confidence=1.0,
+                    expected_beads=None, detected_beads=None):
+    """Evaluate detected abacus answer against expected answer without marking UNCLEAR as INCORRECT."""
+    if status != "OK" or detected_answer is None:
+        return {
+            "status": "UNCLEAR",
+            "expected_answer": expected_answer,
+            "detected_answer": None,
+            "confidence": round(float(confidence), 3),
+            "all_correct": False,
+        }
+
+    exp_cfg = expected_beads if expected_beads is not None else number_to_beads(int(expected_answer))
+    det_cfg = detected_beads if detected_beads is not None else number_to_beads(int(detected_answer))
+    verification = verify_configuration(exp_cfg, det_cfg)
+    is_correct = verification["all_correct"] and (int(detected_answer) == int(expected_answer))
+    return {
+        "status": "CORRECT" if is_correct else "INCORRECT",
+        "expected_answer": int(expected_answer),
+        "detected_answer": int(detected_answer),
+        "confidence": round(float(confidence), 3),
+        "all_correct": is_correct,
+        "verification": verification,
+    }
+

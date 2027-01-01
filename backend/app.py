@@ -33,6 +33,7 @@ import exercise
 import reader
 import storage
 import synth
+import yolo_detector
 
 logger = logging.getLogger(__name__)
 
@@ -868,6 +869,183 @@ def create_app(pin=None):
     @teacher_only
     def api_dashboard():
         return jsonify(db.dashboard_summary())
+
+    # ------------------------------------------------------------------
+    # BrainyGo Camera-Based Assessment & YOLO/OpenCV Endpoints
+    # ------------------------------------------------------------------
+
+    @app.after_request
+    def _add_cors_headers(response):
+        origin = request.headers.get("Origin")
+        if origin:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Credentials"] = "true"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRF-Token"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+        return response
+
+    @app.route("/api/assessment/create", methods=["POST"])
+    @teacher_only
+    def api_brainygo_create_assessment():
+        data = request.get_json(silent=True) or {}
+        title = (data.get("title") or "").strip()
+        difficulty = str(data.get("difficulty", "medium")).lower()
+        if difficulty not in ("easy", "medium", "hard"):
+            difficulty = "medium"
+        questions = data.get("questions")
+        if not questions:
+            questions = [{"question_text": data.get("question_text", ""), "answer": data.get("answer")}]
+
+        created = []
+        for idx, q in enumerate(questions):
+            try:
+                ans = int(q["answer"])
+                expected = abacus_engine.number_to_beads(ans)
+            except (KeyError, TypeError, ValueError) as exc:
+                return jsonify({"error": f"Question {idx + 1}: {exc}"}), 400
+            q_text = (q.get("question_text") or "").strip()
+            if title and q_text:
+                full_q = f"[{title}] {q_text}"
+            elif title:
+                full_q = f"[{title}] Solve {ans}"
+            else:
+                full_q = q_text or f"Show {ans}"
+            aid = db.create_assessment(full_q, ans, difficulty, expected)
+            if data.get("assign_all") or data.get("student_id") or data.get("class_id"):
+                db.assign_assessment(
+                    aid,
+                    assign_all=bool(data.get("assign_all")),
+                    student_id=data.get("student_id"),
+                    class_id=data.get("class_id"),
+                )
+            created.append({"id": aid, "question_text": full_q, "answer": ans, "expected_configuration": expected})
+        return jsonify({"created": created, "count": len(created)}), 201
+
+    @app.route("/api/abacus/detect", methods=["POST"])
+    def api_brainygo_abacus_detect():
+        try:
+            img = decode_request_image()
+        except reader.Unreadable as exc:
+            return jsonify({"status": "UNCLEAR", "confidence": 0.0, "message": str(exc)}), 400
+        cal = db.get_active_calibration()
+        num_rods = request.form.get("num_rods", type=int) or 3
+        res = yolo_detector.detect_abacus_and_beads(img, cal, num_rods=num_rods)
+        return jsonify(res)
+
+    @app.route("/api/abacus/calculate", methods=["POST"])
+    def api_brainygo_abacus_calculate():
+        data = request.get_json(silent=True) or {}
+        rods = data.get("rods")
+        try:
+            calc = abacus_engine.calculate_from_rods(rods)
+            return jsonify(calc)
+        except (TypeError, ValueError) as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    @app.route("/api/assessment/evaluate", methods=["POST"])
+    def api_brainygo_evaluate():
+        data = request.get_json(silent=True) or {}
+        try:
+            expected_answer = int(data["expected_answer"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "expected_answer must be an integer"}), 400
+        detected_answer = data.get("detected_answer")
+        status = str(data.get("status", "OK")).upper()
+        confidence = float(data.get("confidence", 1.0))
+        return jsonify(abacus_engine.evaluate_answer(expected_answer, detected_answer, status=status, confidence=confidence))
+
+    @app.route("/api/assessment/<int:assessment_id>/scan", methods=["POST"])
+    @teacher_only
+    def api_brainygo_scan(assessment_id):
+        assessment = db.get_assessment(assessment_id)
+        if not assessment:
+            return jsonify({"error": "Assessment not found"}), 404
+        student_id = request.form.get("student_id", type=int)
+        student_name = (request.form.get("student_name") or "").strip()
+        if student_id:
+            student = db.get_student(student_id)
+            if not student:
+                return jsonify({"error": "Student not found"}), 404
+        elif student_name:
+            student = db.get_or_create_student(student_name)
+        else:
+            students = db.list_students()
+            if not students:
+                return jsonify({"error": "student_id or student_name is required"}), 400
+            student = students[0]
+
+        try:
+            img = decode_request_image()
+        except reader.Unreadable as exc:
+            return jsonify({"status": "UNCLEAR", "message": str(exc)}), 400
+
+        expected = json.loads(assessment["expected_configuration"])
+        cal = db.get_active_calibration()
+        vision = yolo_detector.detect_abacus_and_beads(img, cal, num_rods=len(expected))
+        if vision["status"] != "OK":
+            return jsonify({
+                "status": "UNCLEAR",
+                "detection_mode": vision.get("detection_mode"),
+                "yolo_status": vision.get("yolo_status"),
+                "confidence": vision.get("confidence", 0.0),
+                "message": vision.get("message", reader.UNCLEAR_MESSAGE),
+                "debug_image": vision.get("debug_image"),
+                "rod_details": vision.get("rod_details", []),
+            }), 200
+
+        detected_rods = [
+            {
+                "place": place,
+                "upper": vision["beads"][place]["upper"],
+                "lower": vision["beads"][place]["lower"],
+            }
+            for place in expected.keys()
+            if place in vision["beads"]
+        ]
+        calc = abacus_engine.calculate_from_rods(detected_rods)
+        eval_res = abacus_engine.evaluate_answer(
+            assessment["answer"],
+            calc["number"],
+            status="OK",
+            confidence=vision["confidence"],
+            expected_beads=expected,
+            detected_beads=calc["places"],
+        )
+        img_ref = storage.save_abacus_image(img)
+        attempt_number = db.record_assessment_attempt(
+            student["id"], student["name"], assessment_id, None,
+            expected, calc["places"], eval_res["verification"], vision["confidence"], img_ref,
+        )
+        return jsonify({
+            "status": eval_res["status"],
+            "attempt_number": attempt_number,
+            "detection_mode": vision.get("detection_mode"),
+            "yolo_status": vision.get("yolo_status"),
+            "confidence": vision["confidence"],
+            "expected_answer": assessment["answer"],
+            "detected_answer": calc["number"],
+            "rods": calc["rods"],
+            "verification": eval_res["verification"],
+            "debug_image": vision.get("debug_image"),
+        })
+
+    @app.route("/api/assessment/<int:assessment_id>/results", methods=["GET"])
+    @teacher_only
+    def api_brainygo_assessment_results(assessment_id):
+        assessment = db.get_assessment(assessment_id)
+        if not assessment:
+            return jsonify({"error": "Assessment not found"}), 404
+        subs = [s for s in db.list_submissions(200) if int(s["assessment_id"]) == assessment_id]
+        return jsonify({"assessment": assessment, "results": subs})
+
+    @app.route("/api/assessment/history", methods=["GET"])
+    @teacher_only
+    def api_brainygo_assessment_history():
+        return jsonify({
+            "assessments": db.list_assessments(),
+            "submissions": db.list_submissions(100),
+            "yolo": yolo_detector.get_model_status(),
+        })
 
     return app
 

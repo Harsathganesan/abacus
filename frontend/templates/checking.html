@@ -14,15 +14,22 @@
 <!-- Camera Box: Open Camera + Live Auto-Analyze Result Side-by-Side (No Capture Button) -->
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-    <h2 style="margin:0;">Live Camera Check</h2>
-    <input type="file" id="t-native-cam" accept="image/*" capture="environment" class="hidden">
-    <button type="button" id="t-start-cam" class="primary large mobile-full-btn">Open Camera</button>
+    <h2 style="margin:0;">Camera Scanner</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <input type="file" id="t-native-cam" accept="image/*" capture="environment" class="hidden">
+      <button type="button" id="t-start-cam" class="primary large">Open Camera</button>
+      <button type="button" id="t-switch-cam" class="plain hidden">Switch Front/Rear</button>
+      <button type="button" id="t-capture-cam" class="success hidden">Capture</button>
+      <button type="button" id="t-retake-cam" class="plain hidden">Retake</button>
+      <button type="button" id="t-submit-scan" class="primary hidden">Submit for Analysis</button>
+    </div>
   </div>
 
   <div class="grid-2" style="align-items:start;">
     <div>
       <video id="t-video" autoplay playsinline muted class="hidden"></video>
-      <p id="t-cam-placeholder" style="color:#666;margin:10px 0;">Click <b>Open Camera</b> to start live abacus bead analysis.</p>
+      <img id="t-captured-preview" alt="Captured abacus" class="hidden" style="max-width:100%;border-radius:10px;border:2px solid #cbd5e1;">
+      <p id="t-cam-placeholder" style="color:#666;margin:10px 0;">Click <b>Open Camera</b> to start live abacus bead analysis or capture a frame.</p>
     </div>
 
     <div id="t-live-box" class="big unclear hidden">
@@ -89,10 +96,33 @@ async function loadOptions() {
 
 const tVideo = document.getElementById('t-video');
 const tStartBtn = document.getElementById('t-start-cam');
+const tSwitchBtn = document.getElementById('t-switch-cam');
+const tCaptureBtn = document.getElementById('t-capture-cam');
+const tRetakeBtn = document.getElementById('t-retake-cam');
+const tSubmitScanBtn = document.getElementById('t-submit-scan');
+const tCapturedPreview = document.getElementById('t-captured-preview');
 const tPlaceholder = document.getElementById('t-cam-placeholder');
 const tLiveBox = document.getElementById('t-live-box');
 const tLiveStatus = document.getElementById('t-live-status');
 const tLiveMistake = document.getElementById('t-live-mistake');
+let tFacing = 'environment';
+let tCapturedBlob = null;
+
+async function openTeacherCam() {
+  if (tStream) tStream.getTracks().forEach(t => t.stop());
+  tStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: { ideal: tFacing } } });
+  tVideo.srcObject = tStream;
+  tVideo.classList.remove('hidden');
+  tCapturedPreview.classList.add('hidden');
+  tPlaceholder.classList.add('hidden');
+  tLiveBox.classList.remove('hidden');
+  tSwitchBtn.classList.remove('hidden');
+  tCaptureBtn.classList.remove('hidden');
+  tRetakeBtn.classList.add('hidden');
+  tSubmitScanBtn.classList.add('hidden');
+  tStartBtn.textContent = 'Close Camera';
+  tVideo.onloadeddata = () => startLiveAnalyze();
+}
 
 tStartBtn.addEventListener('click', async () => {
   if (tStream) {
@@ -100,7 +130,12 @@ tStartBtn.addEventListener('click', async () => {
     tStream = null;
     clearInterval(tTimer);
     tVideo.classList.add('hidden');
+    tCapturedPreview.classList.add('hidden');
     tLiveBox.classList.add('hidden');
+    tSwitchBtn.classList.add('hidden');
+    tCaptureBtn.classList.add('hidden');
+    tRetakeBtn.classList.add('hidden');
+    tSubmitScanBtn.classList.add('hidden');
     tPlaceholder.classList.remove('hidden');
     tStartBtn.textContent = 'Open Camera';
     return;
@@ -110,15 +145,51 @@ tStartBtn.addEventListener('click', async () => {
     return;
   }
   try {
-    tStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
-    tVideo.srcObject = tStream;
-    tVideo.classList.remove('hidden');
-    tPlaceholder.classList.add('hidden');
-    tLiveBox.classList.remove('hidden');
-    tStartBtn.textContent = 'Close Camera';
-    tVideo.onloadeddata = () => startLiveAnalyze();
+    await openTeacherCam();
   } catch (_) {
     document.getElementById('t-native-cam').click();
+  }
+});
+
+tSwitchBtn.addEventListener('click', async () => {
+  tFacing = tFacing === 'environment' ? 'user' : 'environment';
+  try { await openTeacherCam(); } catch (_) {}
+});
+
+tCaptureBtn.addEventListener('click', () => {
+  if (!tVideo.videoWidth) return;
+  clearInterval(tTimer);
+  const c = document.createElement('canvas');
+  c.width = tVideo.videoWidth; c.height = tVideo.videoHeight;
+  c.getContext('2d').drawImage(tVideo, 0, 0);
+  c.toBlob((blob) => {
+    if (!blob) return;
+    tCapturedBlob = blob;
+    tCapturedPreview.src = URL.createObjectURL(blob);
+    tVideo.classList.add('hidden');
+    tCapturedPreview.classList.remove('hidden');
+    tCaptureBtn.classList.add('hidden');
+    tRetakeBtn.classList.remove('hidden');
+    tSubmitScanBtn.classList.remove('hidden');
+    tLiveStatus.innerHTML = '<strong>Captured preview ready.</strong>';
+    tLiveMistake.textContent = 'Click "Submit for Analysis" or "Retake".';
+  }, 'image/jpeg', 0.90);
+});
+
+tRetakeBtn.addEventListener('click', async () => {
+  tCapturedBlob = null;
+  await openTeacherCam();
+});
+
+tSubmitScanBtn.addEventListener('click', async () => {
+  if (!tCapturedBlob) return;
+  tSubmitScanBtn.disabled = true;
+  tSubmitScanBtn.textContent = 'Scanning...';
+  try {
+    await analyzeTeacherPhotoFile(tCapturedBlob);
+  } finally {
+    tSubmitScanBtn.disabled = false;
+    tSubmitScanBtn.textContent = 'Submit for Analysis';
   }
 });
 
