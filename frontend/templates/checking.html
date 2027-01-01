@@ -78,6 +78,40 @@
   </div>
 </div>
 
+<!-- Side-by-Side Physical to Virtual Abacus Reconstruction -->
+<div class="card">
+  <h2 style="margin-top:0;">Physical to Virtual Abacus Reconstruction</h2>
+  <p style="color:#555;margin-top:4px;">Upload a physical Soroban photograph (JPG, JPEG, PNG) to reconstruct its exact bead geometry into a virtual abacus side-by-side.</p>
+  <div class="form-row" style="align-items:flex-end;">
+    <div class="form-group" style="max-width:300px;">
+      <label for="rec-file">Abacus Photograph</label>
+      <input type="file" id="rec-file" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+    </div>
+    <div class="form-group" style="max-width:180px;">
+      <label for="rec-expected">Expected Answer (Optional)</label>
+      <input type="number" id="rec-expected" min="0" placeholder="e.g. 247">
+    </div>
+    <button type="button" id="rec-submit-btn" class="primary">Reconstruct Virtual Abacus</button>
+    <button type="button" id="rec-clear-btn" class="plain">Remove</button>
+  </div>
+  <p id="rec-error" class="notice hidden" style="margin-top:10px;"></p>
+
+  <div id="rec-result-wrap" class="hidden" style="margin-top:16px;">
+    <div id="rec-status-banner" class="big"></div>
+    <div class="grid-2" style="margin-top:14px;align-items:start;">
+      <div>
+        <h4>Original Physical Abacus</h4>
+        <img id="rec-orig-img" alt="Original physical abacus" style="max-width:100%;border-radius:10px;border:2px solid #cbd5e1;">
+      </div>
+      <div>
+        <h4>Reconstructed Virtual Abacus (Exact Positions)</h4>
+        <div id="rec-virtual-svg" style="overflow-x:auto;"></div>
+      </div>
+    </div>
+    <div id="rec-rod-breakdown" style="margin-top:12px;"></div>
+  </div>
+</div>
+
 <script src="{{ url_for('static', filename='abacus_svg.js') }}"></script>
 <script>
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -445,5 +479,115 @@ document.getElementById('t-upload-btn').addEventListener('click', () => {
 });
 
 loadOptions();
+
+const recFile = document.getElementById('rec-file');
+const recOrigImg = document.getElementById('rec-orig-img');
+const recWrap = document.getElementById('rec-result-wrap');
+const recErr = document.getElementById('rec-error');
+
+recFile.addEventListener('change', () => {
+  recErr.classList.add('hidden');
+  const f = recFile.files[0];
+  if (f) {
+    recOrigImg.src = URL.createObjectURL(f);
+    recWrap.classList.remove('hidden');
+    document.getElementById('rec-status-banner').className = 'big unclear';
+    document.getElementById('rec-status-banner').innerHTML = '<strong>Preview ready.</strong> Click "Reconstruct Virtual Abacus".';
+    document.getElementById('rec-virtual-svg').innerHTML = '';
+    document.getElementById('rec-rod-breakdown').innerHTML = '';
+  }
+});
+
+document.getElementById('rec-clear-btn').addEventListener('click', () => {
+  recFile.value = '';
+  recOrigImg.src = '';
+  recWrap.classList.add('hidden');
+  recErr.classList.add('hidden');
+});
+
+function renderReconstructedVirtualSVG(container, data) {
+  const rods = data.rods || [];
+  if (!rods.length) { container.innerHTML = ''; return; }
+  const W = 720;
+  const H = 240;
+  const padX = 16;
+  const padY = 18;
+  const bw = W - padX * 2;
+  const bh = H - padY * 2 - 18;
+  const barY1 = padY + data.bar_norm[0] * bh;
+  const barY2 = padY + data.bar_norm[1] * bh;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:720px;display:block;margin:auto;" xmlns="http://www.w3.org/2000/svg">`;
+  svg += `<rect x="${padX}" y="${padY}" width="${bw}" height="${bh}" rx="8" fill="#ffffff" stroke="#181818" stroke-width="8"/>`;
+
+  rods.forEach(r => {
+    const rx = padX + r.x_norm * bw;
+    svg += `<line x1="${rx}" y1="${padY + 4}" x2="${rx}" y2="${padY + bh - 4}" stroke="#d6c2a1" stroke-width="4"/>`;
+  });
+
+  svg += `<rect x="${padX + 4}" y="${barY1}" width="${bw - 8}" height="${Math.max(6, barY2 - barY1)}" fill="#141414"/>`;
+
+  const beadW = Math.min(42, (bw / Math.max(4, rods.length)) * 0.78);
+  const drawBead = (cx, y1n, y2n, state) => {
+    const y1 = padY + y1n * bh;
+    const y2 = padY + y2n * bh;
+    const cy = 0.5 * (y1 + y2);
+    const hh = Math.max(6, 0.5 * (y2 - y1));
+    const hw = beadW / 2;
+    const pts = `${cx - hw},${cy} ${cx - hw * 0.52},${cy - hh} ${cx + hw * 0.52},${cy - hh} ${cx + hw},${cy} ${cx + hw * 0.52},${cy + hh} ${cx - hw * 0.52},${cy + hh}`;
+    const fill = state === 'ACTIVE' ? '#16a34a' : (state === 'UNCERTAIN' ? '#eab308' : '#d96b1f');
+    const stroke = state === 'ACTIVE' ? '#14532d' : (state === 'UNCERTAIN' ? '#713f12' : '#6b2d06');
+    return `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
+  };
+
+  rods.forEach(r => {
+    const rx = padX + r.x_norm * bw;
+    (r.upper || []).forEach(b => { svg += drawBead(rx, b.y1, b.y2, b.state); });
+    (r.lower || []).forEach(b => { svg += drawBead(rx, b.y1, b.y2, b.state); });
+    svg += `<text x="${rx}" y="${padY + bh + 16}" text-anchor="middle" font-size="11" font-weight="700" fill="#1f2937">R${r.rod_number}${r.digit !== null ? ':' + r.digit : ':?'}</text>`;
+  });
+  svg += `</svg>`;
+  container.innerHTML = svg;
+}
+
+document.getElementById('rec-submit-btn').addEventListener('click', async () => {
+  recErr.classList.add('hidden');
+  const f = recFile.files[0];
+  if (!f) { recErr.textContent = 'Please upload a JPG/PNG abacus photograph first.'; recErr.classList.remove('hidden'); return; }
+  const btn = document.getElementById('rec-submit-btn');
+  btn.disabled = true;
+  btn.textContent = 'Reconstructing...';
+  try {
+    const fd = new FormData();
+    fd.append('photo', f, f.name);
+    const exp = document.getElementById('rec-expected').value.trim();
+    if (exp !== '') fd.append('expected_answer', exp);
+    const res = await fetch('/api/abacus/reconstruct', {
+      method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: fd
+    });
+    const raw = await res.text();
+    let data = {};
+    try { data = JSON.parse(raw); } catch (_) { data = { status: 'UNCLEAR', verification_status: 'UNCLEAR', message: `Server error (${res.status})` }; }
+
+    recWrap.classList.remove('hidden');
+    if (data.original_image) recOrigImg.src = data.original_image;
+    const banner = document.getElementById('rec-status-banner');
+    const st = data.verification_status || data.status;
+    banner.className = `big ${st === 'CORRECT' || st === 'OK' ? 'good' : (st === 'INCORRECT' ? 'bad' : 'unclear')}`;
+    banner.innerHTML = `<strong>${st}</strong> &middot; Calculated: <b>${data.calculated_number !== null && data.calculated_number !== undefined ? data.calculated_number : 'UNCLEAR'}</b> &middot; Mode: <b>${data.detection_mode || 'opencv'}</b> (${Math.round((data.confidence || 0) * 100)}% confidence)` +
+      (data.reason ? `<div style="font-size:0.9rem;margin-top:4px;">${data.reason}</div>` : '');
+
+    renderReconstructedVirtualSVG(document.getElementById('rec-virtual-svg'), data);
+    const rods = data.rods || [];
+    document.getElementById('rec-rod-breakdown').innerHTML = rods.length
+      ? `<table><tr><th>Rod</th><th>Upper</th><th>Lower</th><th>Digit</th><th>Status</th></tr>` +
+        rods.map(r => `<tr><td>Rod ${r.rod_number}</td><td>${r.active_upper}/${r.upper_count}</td><td>${r.active_lower}/${r.lower_count}</td><td><b>${r.digit !== null ? r.digit : '?'}</b></td><td>${r.status}</td></tr>`).join('') +
+        `</table>`
+      : '';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Reconstruct Virtual Abacus';
+  }
+});
 </script>
 {% endblock %}

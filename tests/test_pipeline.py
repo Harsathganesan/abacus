@@ -108,3 +108,107 @@ def test_temporal_tracker_4_of_5_smoothing():
     # 4th frame ACTIVE flips state
     assert tr.update("r1_u0", "ACTIVE") == "ACTIVE"
 
+
+def test_reconstruct_api_on_real_and_synthetic_photos():
+    import io
+    import re
+    # pyrefly: ignore[missing-import]
+    import cv2
+    import app as backend_app
+    # pyrefly: ignore[missing-import]
+    import synth
+
+    fl = backend_app.create_app()
+    cl = fl.test_client()
+    html = cl.get("/").get_data(as_text=True)
+    csrf = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+    ref_path = os.path.join(os.path.dirname(__file__), "..", "frontend", "static", "reference_soroban.jpg")
+    with open(ref_path, "rb") as fh:
+        raw = fh.read()
+
+    up = cl.post(
+        "/api/abacus/upload",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"photo": (io.BytesIO(raw), "ref.jpg")},
+    )
+    assert up.status_code == 200
+    assert up.get_json()["uploaded"] is True
+
+    rec_real = cl.post(
+        "/api/abacus/reconstruct",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"photo": (io.BytesIO(raw), "ref.jpg")},
+    )
+    assert rec_real.status_code == 200
+    rj = rec_real.get_json()
+    assert rj["rod_count"] == 15
+    assert len(rj["rods"]) == 15
+    assert rj["status"] in ("OK", "UNCLEAR")
+
+    ok, buf = cv2.imencode(".png", synth.soroban_13rod(247))
+    assert ok
+    rec_ok = cl.post(
+        "/api/abacus/reconstruct",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"expected_answer": "247", "photo": (io.BytesIO(buf.tobytes()), "s247.png")},
+    ).get_json()
+    assert rec_ok["status"] == "OK"
+    assert rec_ok["calculated_number"] == 247
+    assert rec_ok["verification_status"] == "CORRECT"
+
+
+
+def test_reconstruct_api_on_real_and_synthetic_photos():
+    import io
+    import re
+    import cv2
+    import app as backend_app
+    import synth
+
+    fl = backend_app.create_app()
+    cl = fl.test_client()
+    html = cl.get("/").get_data(as_text=True)
+    csrf = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+    ref_path = os.path.join(os.path.dirname(__file__), "..", "frontend", "static", "reference_soroban.jpg")
+    with open(ref_path, "rb") as fh:
+        raw = fh.read()
+
+    up = cl.post(
+        "/api/abacus/upload",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"photo": (io.BytesIO(raw), "ref.jpg")},
+    )
+    assert up.status_code == 200
+    assert up.get_json()["uploaded"] is True
+
+    rec_real = cl.post(
+        "/api/abacus/reconstruct",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"photo": (io.BytesIO(raw), "ref.jpg")},
+    )
+    assert rec_real.status_code == 200
+    rj = rec_real.get_json()
+    assert rj["rod_count"] == 15
+    assert len(rj["rods"]) == 15
+    assert rj["status"] in ("OK", "UNCLEAR")
+
+    ok, buf = cv2.imencode(".png", synth.soroban_13rod(247))
+    assert ok
+    rec_ok = cl.post(
+        "/api/abacus/reconstruct",
+        headers={"X-CSRF-Token": csrf},
+        content_type="multipart/form-data",
+        data={"expected_answer": "247", "photo": (io.BytesIO(buf.tobytes()), "s247.png")},
+    ).get_json()
+    assert rec_ok["status"] == "OK"
+    assert rec_ok["calculated_number"] == 247
+    assert rec_ok["verification_status"] == "CORRECT"
+
+

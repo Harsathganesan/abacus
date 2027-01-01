@@ -6,6 +6,7 @@ from .layout import analyze_layout
 from .contact import decide_rod_states, measure_edge_gap
 from .tracker import TemporalBeadTracker
 from .value import compute_abacus_value
+from .reconstruct import reconstruct_virtual_abacus
 
 __all__ = [
     "find_board_corners",
@@ -19,5 +20,6 @@ __all__ = [
     "measure_edge_gap",
     "TemporalBeadTracker",
     "compute_abacus_value",
+    "reconstruct_virtual_abacus",
 ]
 

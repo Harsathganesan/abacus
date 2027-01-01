@@ -994,6 +994,37 @@ def create_app(pin=None):
             created.append({"id": aid, "question_text": full_q, "answer": ans, "expected_configuration": expected})
         return jsonify({"created": created, "count": len(created)}), 201
 
+    @app.route("/api/abacus/upload", methods=["POST"])
+    def api_brainygo_abacus_upload():
+        try:
+            img = decode_request_image()
+        except reader.Unreadable as exc:
+            return jsonify({"error": str(exc)}), 400
+        ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+        preview = ("data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")) if ok else None
+        h, w = img.shape[:2]
+        return jsonify({"uploaded": True, "width": int(w), "height": int(h), "preview": preview})
+
+    @app.route("/api/abacus/reconstruct", methods=["POST"])
+    def api_brainygo_abacus_reconstruct():
+        from pipeline.reconstruct import reconstruct_virtual_abacus
+        try:
+            img = decode_request_image()
+        except reader.Unreadable as exc:
+            return jsonify({"status": "UNCLEAR", "message": str(exc)}), 400
+
+        expected_ans = request.form.get("expected_answer", type=int)
+        units_rod = request.form.get("units_rod", type=int)
+        units_idx = (units_rod - 1) if units_rod and units_rod >= 1 else None
+        try:
+            res = reconstruct_virtual_abacus(img, expected_answer=expected_ans, units_rod_idx=units_idx)
+            return jsonify(res)
+        except reader.Unreadable as exc:
+            return jsonify({"status": "UNCLEAR", "verification_status": "UNCLEAR", "message": str(exc)}), 200
+        except Exception as exc:
+            logger.exception("Error in /api/abacus/reconstruct")
+            return jsonify({"status": "UNCLEAR", "verification_status": "UNCLEAR", "message": str(exc)}), 500
+
     @app.route("/api/abacus/detect", methods=["POST"])
     def api_brainygo_abacus_detect():
         try:
